@@ -20,7 +20,7 @@ Kolumna „Status" mówi, skąd pochodzi liczba: **potwierdzone** (sprawdzone ni
 | FP16 i INT8 w shaderach | `VK_KHR_shader_float16_int8`, `VK_KHR_16bit_storage` | raport | Prefill w FP16 |
 | RAM | 8 GB LPDDR5X-8533, szczyt 68,26 GB/s | raport | Podstawa modelu roofline |
 | Budżet procesu | 3,2–4,2 GB RSS przed `lmkd` | raport | Górna granica wag + KV + aktywacji |
-| NPU | DarWINN, sterownik `/dev/edgetpu` | potwierdzone dla Pixela 9 | Osobna ścieżka, patrz [sciezka-npu.md](sciezka-npu.md) |
+| NPU | DarWINN, sterownik `/dev/edgetpu` | potwierdzone dla Pixela 9 | Poza zakresem: wymaga roota, patrz [sciezka-npu.md](sciezka-npu.md) |
 | Pamięć masowa | UFS 3.1, ~1,8–2,1 GB/s sekwencyjnie | raport | Za wolna na dekodowanie z dysku |
 | Strony pamięci | 16 KB | do pomiaru | Wyrównanie ELF i pliku wag do 16 384 B |
 | System | Android 16 przy premierze | raport | API 35+ |
@@ -50,7 +50,7 @@ $$\text{tok/s} \le \frac{B_{\text{eff}}}{D_{\text{weights}} + D_{\text{KV}}} \cd
 
 Trzy dźwignie to więc: zbliżyć $B_{\text{eff}}$ do sprzętowego sufitu, zmniejszyć liczbę bitów na wagę, zatwierdzać więcej niż jeden token na przejście.
 
-Prefill jest inny: to mnożenie macierz–macierz ograniczone mocą obliczeniową, a nie pamięcią. Stąd pomysł podziału pracy — prefill na GPU (albo NPU), dekodowanie na CPU.
+Prefill jest inny: to mnożenie macierz–macierz ograniczone mocą obliczeniową, a nie pamięcią. Stąd pomysł podziału pracy — prefill na GPU, dekodowanie na CPU.
 
 ### Tabela z raportu
 
@@ -100,7 +100,7 @@ Przy 8K kontekstu w FP16 na każdy token czyta się dodatkowo 0,9 GB, czyli poł
 | --- | --- | --- | --- |
 | CPU, 4 rdzenie, INT8 `i8mm` | 400–650 GOPS efektywnie | 67–108 / 200–325 tok/s | CPU na G4, LFM2.5: `pp64` 80 tok/s |
 | GPU Mali-G715, FP16 | 0,9–1,5 TFLOPS efektywnie | 150–250 / 450–750 tok/s | brak |
-| NPU (z rootem) | — | — | 112–142 tok/s na G4, LFM2.5 |
+| NPU (wymaga roota, poza zakresem) | — | — | 112–142 tok/s na G4, LFM2.5 |
 
 Szacunek dla GPU zakłada, że FP16 jest dwa razy szybsze niż FP32 i że shader osiąga 27–45% szczytu. To do zmierzenia; raport przytacza też wynik llama.cpp z Vulkanem na Pixelu 9 Pro XL: 7–8 tok/s dekodowania, co pokazuje, że ogólny backend Vulkana na Mali jest daleko od tych liczb.
 
@@ -112,6 +112,5 @@ Szacunek dla GPU zakłada, że FP16 jest dwa razy szybsze niż FP32 i że shader
 4. Odczyt strumieniowy 256–512 MB: sam X4; X4 + 3× A720; wszystkie 8 rdzeni. Każdy wariant przez 60 s z logiem temperatury.
 5. `/proc/meminfo` i `/proc/pressure/memory` na świeżo uruchomionym telefonie i z kilkoma aplikacjami w tle.
 6. Bazowy llama.cpp (z SVE i bez) na tym samym modelu, który będzie pierwszym celem silnika: tok/s w biegu krótkim i 10-minutowym.
-7. Czy istnieje `/dev/edgetpu` i jakie ma uprawnienia (informacyjnie, pod [ścieżkę NPU](sciezka-npu.md)).
 
 Wyniki zapisać w `docs/profil-urzadzenia.md` i `benchmarks/`; dopiero z nimi aktualizować tabelę celów.

@@ -26,7 +26,7 @@ Jest tu analiza rozmowy badawczej z Gemini (raport Deep Research, projekt budowy
 1. **Dekodowanie ogranicza pamięć, nie obliczenia.** Każdy token to odczyt wszystkich wag, więc sufit wynosi `przepustowość ÷ rozmiar wag`. Trzy dźwignie: zbliżyć się do sufitu, zmniejszyć liczbę bitów na wagę, zatwierdzać więcej niż jeden token na przejście.
 2. **Sufit dla Pixela 10a jest nieznany.** Raport zakłada 40–52 GB/s; jedyny pomiar llama.cpp na tym układzie odpowiada ~23 GB/s. Od tej jednej liczby zależy, czy opłaca się dopieszczać kernele 4-bitowe, czy od razu iść w niski bit.
 3. **Termika decyduje o użyteczności.** Na Pixelu 9 Pro XL ten sam układ pod pełnym obciążeniem CPU dławi się po ~11 minutach i kończy bieg w tempie 0,5 tok/s. Liczy się wynik ciągły.
-4. **NPU nie jest skreślone, ale wymaga roota.** Na G4 przegrywa z chłodnym CPU w krótkim biegu, wygrywa w prefillu i w pracy ciągłej. Gemini pomylił w tej sprawie pomiary z Tensor G6 z G4.
+4. **NPU jest poza zakresem, bo wymaga roota.** Na G4 wygrywa w prefillu i w pracy ciągłej, ale bez roota jest niedostępne. Gemini pomylił w tej sprawie pomiary z Tensor G6 z G4.
 5. **Szkielet kodu z paczki to benchmark kalibracyjny, nie silnik.** Brakuje konwertera modeli, tokenizera, kodu Vulkana i testu zgodności z llama.cpp, a pula wątków nigdy nie zasypia.
 6. **Stos: C++20 + Vulkan 1.3 + Python do narzędzi.** Głównie dlatego, że wszystkie projekty referencyjne są w C/C++.
 
@@ -34,13 +34,20 @@ Jest tu analiza rozmowy badawczej z Gemini (raport Deep Research, projekt budowy
 
 Etap 1 z [planu](docs/plan-etapow.md): kalibracja na urządzeniu. Wymaga Pixela 10a z włączonym debugowaniem USB, Android NDK r28+ i `adb`. Wynikiem ma być `docs/profil-urzadzenia.md` z przepustowością pamięci, flagami procesora, parametrami Vulkana, zachowaniem termicznym i bazowym wynikiem llama.cpp.
 
+## Decyzje podjęte
+
+| Decyzja | Ustalenie | Skutek |
+| --- | --- | --- |
+| Root | **Odpada** (16 grudnia 2026). Silnik działa na niezrootowanym Pixelu 10a | NPU poza zakresem ([uzasadnienie](docs/sciezka-npu.md)); bez `uclamp` i zmian zarządcy częstotliwości; przypinanie wątków tylko w ramach cpusetu procesu |
+| Akceleratory | CPU do dekodowania, Mali-G715 przez Vulkan do prefillu | Jak w [architekturze](docs/architektura.md) |
+| Stos | C++20, Vulkan 1.3, Python do narzędzi | Jak w [architekturze](docs/architektura.md#wybór-technologii) |
+
 ## Decyzje do podjęcia
 
 Przed startem Etapu 1 lub tuż po nim:
 
 | Decyzja | Opcje | Na co wpływa |
 | --- | --- | --- |
-| Czy root jest dopuszczalny? | bez roota (silnik do aplikacji) / z rootem (eksperyment) | Dostępność NPU, ustawianie `uclamp`, przypinanie wątków |
 | Pierwszy model | mały gęsty w `Q4_0` (1–1,7B) do testu zgodności; docelowo 3B albo model trenowany pod niski bit | Konwerter, konwencja RoPE, tokenizer, cele |
 | Przeznaczenie | narzędzie wiersza poleceń / biblioteka dla aplikacji (Dart FFI, JNI) | Kształt API, ograniczenia cpusetów i pamięci |
 | Szkielet z paczki | przenieść i naprawić / pisać od nowa, biorąc fragmenty | Zakres Etapu 0 |

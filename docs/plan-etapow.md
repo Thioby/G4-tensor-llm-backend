@@ -19,7 +19,7 @@ Pętla pracy w każdym etapie: zmiana → build na Androida → wgranie przez `a
 
 ## Etap 0 — decyzje i repozytorium
 
-- Rozstrzygnąć [decyzje przed startem](../README.md#decyzje-do-podjęcia): root, pierwszy model, przeznaczenie, nazwa.
+- Rozstrzygnąć [decyzje przed startem](../README.md#decyzje-do-podjęcia): pierwszy model, przeznaczenie, los szkieletu z paczki.
 - Zdecydować, co ze szkieletem z `docs/zrodla/gemini-scaffold/`: przenieść jako punkt wyjścia i naprawić według [przeglądu](przeglad-szkieletu.md), albo pisać od nowa, biorąc z niego fragmenty.
 - Postawić toolchain: NDK r28+, CMake, Ninja, `adb`, `glslc`.
 
@@ -75,7 +75,7 @@ Lista pomiarów jest w [sprzet-i-roofline.md](sprzet-i-roofline.md#lista-pomiar�
 
 **Gotowe, gdy:** czas do pierwszego tokena dla promptu 512 tokenów jest co najmniej 2× krótszy niż na samym CPU, bez pogorszenia tekstu.
 
-Jeśli dopuszczony jest root i potwierdzi się zgodność sterownika, alternatywą dla tego etapu jest [NPU](sciezka-npu.md).
+NPU nie jest alternatywą dla tego etapu: wymaga roota, a root [odpada](sciezka-npu.md). Jeśli GPU nie da zysku, ścieżką zapasową jest GEMM na CPU (`i8mm`).
 
 ## Etap 6 — pamięć i długi kontekst
 

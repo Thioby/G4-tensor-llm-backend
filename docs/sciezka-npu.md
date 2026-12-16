@@ -1,5 +1,8 @@
 # Ścieżka NPU (DarWINN) na Tensor G4
 
+> [!important] Decyzja (16 grudnia 2026)
+> **Root odpada, więc NPU jest poza zakresem projektu.** Na Tensor G4 nie ma drogi do NPU bez roota. Silnik używa CPU do dekodowania i Vulkana do prefillu. Ten dokument zostaje jako uzasadnienie decyzji i jako źródło pomiarów termicznych, które dotyczą także ścieżki CPU.
+
 Raport Gemini zaleca całkowite pominięcie NPU. Po przeczytaniu obu repozytoriów, na które się powołuje, obraz jest bardziej zniuansowany. Ten dokument zbiera to, co faktycznie w nich napisano (stan na 16 grudnia 2026).
 
 ## Dwa źródła, dwa wnioski
@@ -50,22 +53,12 @@ Gemini nie otworzył repozytorium i zmieszał generacje układów. Poniższe lic
 
 Zmierzone na G6, ale mechanizmy są wspólne dla jądra Androida na układach Tensor, więc warto je sprawdzić u siebie:
 
-1. **Zarządca częstotliwości karze wątki, które śpią.** Jeśli wątek dekodujący czeka na akcelerator albo na barierę, rdzenie mid spadają do ~0,5 GHz i praca między oczekiwaniami idzie ~3× wolniej. Autor ustawia podłogę `uclamp.min`, co wymaga roota. Bez roota trzeba tak ułożyć pracę, żeby wątki nie zasypiały w środku tokena.
+1. **Zarządca częstotliwości karze wątki, które śpią.** Jeśli wątek dekodujący czeka na akcelerator albo na barierę, rdzenie mid spadają do ~0,5 GHz i praca między oczekiwaniami idzie ~3× wolniej. Autor ustawia podłogę `uclamp.min`, co wymaga roota, więc u nas odpada. Zostaje ułożenie pracy tak, żeby wątki nie zasypiały w środku tokena.
 2. **Aktywne czekanie kosztuje tyle, co praca.** Wątek kręcący się w pętli w oczekiwaniu na barierę brał ~2 W i grzał telefon jak pełne obciążenie. Pula wątków ze szkieletu Gemini robi dokładnie to, i to bez końca — patrz [przegląd szkieletu](przeglad-szkieletu.md#pula-wątków).
 
 ## Co to znaczy dla projektu
 
-```mermaid
-flowchart TD
-    A[Czy silnik ma działać na niezrootowanym Pixelu 10a?] -->|tak| B[CPU do dekodowania, Vulkan do prefillu]
-    A -->|root dopuszczalny| C[Czy Pixel 10a ma ten sam sterownik /dev/edgetpu co Pixel 9?]
-    C -->|nie wiadomo, sprawdzić w Etapie 1| D[Jeśli tak: NPU jako kandydat na prefill i pracę ciągłą]
-    D --> E[Blokada: brak opublikowanych programów NPU dla G4]
-    B --> F[Obserwować pixel-tensor-npu: czy Tachyon trafi na G4]
-```
-
-- **Wariant bez roota** (domyślny, jeśli silnik ma trafić do aplikacji): NPU odpada, zostaje architektura z raportu. Pomiar ciągły z projektu `pixel-tensor-npu` jest wtedy ostrzeżeniem: CPU na pełnych obrotach nie utrzyma tempa dłużej niż kilka minut, więc trzeba projektować pod wynik ciągły, a nie szczytowy.
-- **Wariant z rootem**: NPU jest realnym kandydatem na prefill (do 142 tok/s kontra 80 na CPU) i na długie sesje. Koszt wejścia jest wysoki, bo trzeba odtworzyć lub pozyskać programy NPU.
-- **Niezależnie od wariantu** warto w Etapie 1 sprawdzić obecność i uprawnienia `/dev/edgetpu` na Pixelu 10a oraz śledzić, czy autor przeniesie transport Tachyon na G4.
-
-Nazwa repozytorium (`G4-tensor-llm-backend`) pasuje do obu wariantów; wybór należy do [decyzji przed startem](../README.md#decyzje-do-podjęcia).
+- **NPU nie wchodzi do architektury.** Biblioteka `libnpu_g4` działa jako root, a transport bez roota (Tachyon) istnieje tylko dla Tensor G6. Do tego skompilowane programy NPU dla G4 nie są opublikowane.
+- **Prefill robi Mali-G715 przez Vulkan**, z CPU jako ścieżką zapasową. Wynik NPU (112–142 tok/s) zostaje jako punkt odniesienia, nie jako cel do osiągnięcia tą samą drogą.
+- **Pomiar ciągły jest ostrzeżeniem dla ścieżki CPU.** CPU na pełnych obrotach nie utrzyma tempa dłużej niż kilka minut, a bez NPU nie ma chłodniejszej alternatywy. Trzeba projektować pod wynik ciągły: regulator termiczny, usypianie wątków i mniej bitów na wagę (mniej pracy na token) są tu jedynymi narzędziami.
+- **Bez roota nie ma też `uclamp` ani zmiany zarządcy częstotliwości.** Zachowanie zegarów trzeba brać takie, jakie jest, i zmierzyć je w Etapie 1.
