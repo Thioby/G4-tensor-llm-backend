@@ -1,5 +1,8 @@
 # Sprzęt i model roofline: Pixel 10a (Tensor G4)
 
+> [!important]
+> Etap 1 jest wykonany. Zmierzone wartości są w [profil-urzadzenia.md](profil-urzadzenia.md) i mają pierwszeństwo przed szacunkami z tego dokumentu: przepustowość to 30 GB/s na zimno i 21 GB/s w pracy ciągłej (nie 40–52), strony pamięci mają 4 KB (nie 16), system to Android 17.
+
 Kolumna „Status" mówi, skąd pochodzi liczba: **potwierdzone** (sprawdzone niezależnie od raportu), **raport** (podane przez Gemini z przypisem, niezweryfikowane), **do pomiaru** (rozstrzyga Etap 1 na urządzeniu).
 
 ## Mapa zasobów
