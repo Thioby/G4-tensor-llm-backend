@@ -1,0 +1,63 @@
+#version 450
+// Vulkan 1.3 Q4_0 GEMV Compute Shader dedicated to ARM Mali-G715 MC7 (Tensor G4).
+// Key Mali-G715 constraints:
+// - Fixed subgroupSize = 16 (min == max == 16).
+// - NO VK_KHR_cooperative_matrix.
+// - Pipeline MUST set VK_PIPELINE_SHADER_STAGE_CREATE_REQUIRE_FULL_SUBGROUPS_BIT
+//   and VkPipelineShaderStageRequiredSubgroupSizeCreateInfo { requiredSubgroupSize = 16 }.
+
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_shader_16bit_storage : require
+#extension GL_EXT_shader_8bit_storage : require
+
+// 4 rows computed per workgroup; each row owned by 1 full 16-lane Mali subgroup.
+layout(local_size_x = 16, local_size_y = 4, local_size_z = 1) in;
+
+struct BlockQ4 {
+    float16_t scale;
+    uint8_t   qs[16];
+};
+
+layout(set = 0, binding = 0, std430) readonly buffer WeightsBuf { BlockQ4 W[]; };
+layout(set = 0, binding = 1, std430) readonly buffer InputBuf   { float16_t X[]; };
+layout(set = 0, binding = 2, std430) writeonly buffer OutputBuf { float Y[]; };
+
+layout(push_constant) uniform Push {
+    uint M;
+    uint K; // Must be multiple of 32
+} pc;
+
+void main() {
+    const uint row = gl_WorkGroupID.x * 4u + gl_LocalInvocationID.y;
+    if (row >= pc.M) return;
+
+    const uint lane = gl_LocalInvocationID.x; // 0..15 within Mali subgroup
+    const uint nb = pc.K / 32u;
+    const uint row_base = row * nb;
+
+    float acc = 0.0;
+
+    // Each of the 16 lanes processes blocks strided by 16
+    for (uint b = lane; b < nb; b += 16u) {
+        BlockQ4 blk = W[row_base + b];
+        float scale = float(blk.scale);
+        uint x_base = b * 32u;
+
+        float bsum = 0.0;
+        for (uint i = 0u; i < 16u; ++i) {
+            uint packed = uint(blk.qs[i]);
+            float q0 = float(int(packed & 0x0Fu) - 8);
+            float q1 = float(int(packed >> 4u)   - 8);
+            bsum += q0 * float(X[x_base + i]) + q1 * float(X[x_base + i + 16u]);
+        }
+        acc += bsum * scale;
+    }
+
+    // Hardware 16-lane subgroup reduction (zero shared memory needed)
+    float total = subgroupAdd(acc);
+
+    if (subgroupElect()) {
+        Y[row] = total;
+    }
+}

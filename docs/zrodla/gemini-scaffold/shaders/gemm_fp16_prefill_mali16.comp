@@ -1,0 +1,46 @@
+#version 450
+// Vulkan 1.3 FP16 Tiled GEMM for Prefill on ARM Mali-G715 MC7 (Tensor G4).
+// C[M x N] = A[M x K] * B[N x K]^T  (N = prompt batch tokens, M = out_features, K = in_features)
+// Uses 16x16 workgroup aligned to Mali-G715 subgroupSize=16.
+
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_shader_16bit_storage : require
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(set = 0, binding = 0, std430) readonly buffer MatA { float16_t A[]; };
+layout(set = 0, binding = 1, std430) readonly buffer MatB { float16_t B[]; };
+layout(set = 0, binding = 2, std430) writeonly buffer MatC { float16_t C[]; };
+
+layout(push_constant) uniform Push {
+    uint M;
+    uint N;
+    uint K;
+} pc;
+
+shared float16_t tileA[16][16];
+shared float16_t tileB[16][16];
+
+void main() {
+    const uint row = gl_WorkGroupID.y * 16u + gl_LocalInvocationID.y;
+    const uint col = gl_WorkGroupID.x * 16u + gl_LocalInvocationID.x;
+    const uint lx  = gl_LocalInvocationID.x;
+    const uint ly  = gl_LocalInvocationID.y;
+
+    float acc = 0.0; // Accumulate in FP32 to prevent FP16 overflow in deep layers
+
+    for (uint k0 = 0u; k0 < pc.K; k0 += 16u) {
+        tileA[ly][lx] = (row < pc.M && (k0 + lx) < pc.K) ? A[row * pc.K + k0 + lx] : float16_t(0.0);
+        tileB[ly][lx] = (col < pc.N && (k0 + ly) < pc.K) ? B[col * pc.K + k0 + ly] : float16_t(0.0);
+        barrier();
+
+        for (uint k = 0u; k < 16u; ++k) {
+            acc += float(tileA[ly][k]) * float(tileB[k][lx]);
+        }
+        barrier();
+    }
+
+    if (row < pc.M && col < pc.N) {
+        C[row * pc.N + col] = float16_t(acc);
+    }
+}
