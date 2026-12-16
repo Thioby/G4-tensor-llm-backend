@@ -1,0 +1,103 @@
+{
+ "name": "kernel-speed-v3",
+ "note": "Q4 kernel v3: one row at a time, streaming prefetch 2048 B ahead with full line coverage, 2560 columns",
+ "started_at": "2026-12-16T12:46:35",
+ "device": {
+  "model": "Pixel 10a",
+  "soc": "Tensor G4",
+  "android": "17",
+  "build": "CP2A.260605.012"
+ },
+ "memory_before": {
+  "MemAvailable_mb": 4000,
+  "SwapFree_mb": 2555
+ },
+ "temperatures_before": {
+  "G3D": 43.0,
+  "MID": 44.0,
+  "LITTLE": 44.0,
+  "VIRTUAL-SKIN": 36.8,
+  "BIG": 44.0
+ },
+ "command": "./kernel_speed 2",
+ "seconds": 11.9,
+ "output": [
+  {
+   "largest_error_against_plain_arithmetic": 4.91e-08
+  },
+  {
+   "set": "big_in_cache",
+   "threads": 1,
+   "megabytes_per_thread": 0,
+   "q4_gb_per_s": 15.92,
+   "checksum": 235044.406
+  },
+  {
+   "set": "mid_single_in_cache",
+   "threads": 1,
+   "megabytes_per_thread": 0,
+   "q4_gb_per_s": 10.97,
+   "checksum": 162065.625
+  },
+  {
+   "set": "big",
+   "threads": 1,
+   "megabytes_per_thread": 128,
+   "q4_gb_per_s": 11.5,
+   "checksum": 420.361
+  },
+  {
+   "set": "mid_single",
+   "threads": 1,
+   "megabytes_per_thread": 128,
+   "q4_gb_per_s": 10.29,
+   "checksum": 291.93
+  },
+  {
+   "set": "big_mid",
+   "threads": 4,
+   "megabytes_per_thread": 128,
+   "q4_gb_per_s": 25.15,
+   "checksum": 1326.475
+  }
+ ],
+ "memory_after": {
+  "MemAvailable_mb": 4016,
+  "SwapFree_mb": 2555
+ },
+ "samples": [
+  {
+   "at_s": 0.0,
+   "G3D": 43.0,
+   "MID": 43.0,
+   "LITTLE": 43.0,
+   "VIRTUAL-SKIN": 36.3,
+   "BIG": 48.0,
+   "little_khz": 955000,
+   "mid_khz": 578000,
+   "big_khz": 2802000
+  },
+  {
+   "at_s": 5.6,
+   "G3D": 52.0,
+   "MID": 55.0,
+   "LITTLE": 58.0,
+   "VIRTUAL-SKIN": 35.9,
+   "BIG": 81.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 2914000
+  },
+  {
+   "at_s": 11.1,
+   "G3D": 57.0,
+   "MID": 86.0,
+   "LITTLE": 75.0,
+   "VIRTUAL-SKIN": 35.5,
+   "BIG": 79.0,
+   "little_khz": 1548000,
+   "mid_khz": 2600000,
+   "big_khz": 2914000
+  }
+ ]
+}

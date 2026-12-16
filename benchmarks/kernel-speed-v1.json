@@ -1,0 +1,103 @@
+{
+ "name": "kernel-speed-v1",
+ "note": "Q4 kernel v1 (final): one row at a time, unsigned nibbles with per-block offsets, scales per four blocks, prefetch 512 B ahead, 2560 columns",
+ "started_at": "2026-12-16T12:47:01",
+ "device": {
+  "model": "Pixel 10a",
+  "soc": "Tensor G4",
+  "android": "17",
+  "build": "CP2A.260605.012"
+ },
+ "memory_before": {
+  "MemAvailable_mb": 4030,
+  "SwapFree_mb": 2555
+ },
+ "temperatures_before": {
+  "G3D": 44.0,
+  "MID": 45.0,
+  "LITTLE": 45.0,
+  "VIRTUAL-SKIN": 36.0,
+  "BIG": 45.0
+ },
+ "command": "./kernel_speed 2",
+ "seconds": 12.0,
+ "output": [
+  {
+   "largest_error_against_plain_arithmetic": 4.91e-08
+  },
+  {
+   "set": "big_in_cache",
+   "threads": 1,
+   "megabytes_per_thread": 0,
+   "q4_gb_per_s": 16.57,
+   "checksum": 244625.625
+  },
+  {
+   "set": "mid_single_in_cache",
+   "threads": 1,
+   "megabytes_per_thread": 0,
+   "q4_gb_per_s": 10.68,
+   "checksum": 157610.797
+  },
+  {
+   "set": "big",
+   "threads": 1,
+   "megabytes_per_thread": 128,
+   "q4_gb_per_s": 9.09,
+   "checksum": 247.674
+  },
+  {
+   "set": "mid_single",
+   "threads": 1,
+   "megabytes_per_thread": 128,
+   "q4_gb_per_s": 9.27,
+   "checksum": 282.382
+  },
+  {
+   "set": "big_mid",
+   "threads": 4,
+   "megabytes_per_thread": 128,
+   "q4_gb_per_s": 26.1,
+   "checksum": 1327.309
+  }
+ ],
+ "memory_after": {
+  "MemAvailable_mb": 4025,
+  "SwapFree_mb": 2555
+ },
+ "samples": [
+  {
+   "at_s": 0.0,
+   "G3D": 43.0,
+   "MID": 44.0,
+   "LITTLE": 44.0,
+   "VIRTUAL-SKIN": 36.1,
+   "BIG": 44.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 2294000
+  },
+  {
+   "at_s": 5.5,
+   "G3D": 52.0,
+   "MID": 55.0,
+   "LITTLE": 58.0,
+   "VIRTUAL-SKIN": 35.8,
+   "BIG": 79.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 3015000
+  },
+  {
+   "at_s": 11.1,
+   "G3D": 57.0,
+   "MID": 85.0,
+   "LITTLE": 72.0,
+   "VIRTUAL-SKIN": 35.3,
+   "BIG": 79.0,
+   "little_khz": 1197000,
+   "mid_khz": 2600000,
+   "big_khz": 3105000
+  }
+ ]
+}
