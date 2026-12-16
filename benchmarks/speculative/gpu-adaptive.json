@@ -1,0 +1,315 @@
+{
+ "name": "speculative/gpu-adaptive",
+ "note": "Gemma 4 E4B in LiteRT-LM, chat question (runner default prompt, through the conversation API with the chat template), up to 256 generated tokens, greedy, 3 runs with 20 s pauses, POS closed, on charger, screen on, start at cores <= 45 C and skin <= 33 C",
+ "started_at": "2026-12-16T14:36:14",
+ "device": {
+  "model": "Pixel 10a",
+  "soc": "Tensor G4",
+  "android": "17",
+  "build": "CP2A.260605.012"
+ },
+ "memory_before": {
+  "MemAvailable_mb": 4235,
+  "SwapFree_mb": 2434
+ },
+ "temperatures_before": {
+  "G3D": 39.0,
+  "MID": 39.0,
+  "LITTLE": 39.0,
+  "VIRTUAL-SKIN": 32.8,
+  "BIG": 39.0
+ },
+ "command": "./litertlm_baseline --model models/gemma-4-E4B-it.litertlm --backend gpu --cache-dir /data/local/tmp/g4bench/cache --max-output-tokens 256 --speculative adaptive --show-text 1 --runs 3 --pause-seconds 20",
+ "seconds": 117.0,
+ "output": [
+  "INFO: Loaded OpenCL library with dlopen.",
+  {
+   "run": 0,
+   "backend": "gpu",
+   "speculative": "adaptive",
+   "threads": 0,
+   "load_s": 10.26,
+   "engine_init_s": 10.25,
+   "wall_s": 22.23,
+   "first_token_s": 0.79,
+   "prefill_tokens": 20,
+   "prefill_tok_per_s": 28.3,
+   "decode_tokens": 256,
+   "decode_tok_per_s": 11.96,
+   "rss_mb": 2030,
+   "peak_rss_mb": 2619
+  },
+  "TEXT 0: {\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"A Transformer language model generates text through a sophisticated, multi-step process that relies on **attention mechanisms**, **self-supervision**, and **probabilistic prediction**.\\n\\nHere is a detailed breakdown of how this process works, from input to output.\\n\\n---\\n\\n## 1. The Core Architecture: The Transformer\\n\\nThe Transformer architecture, introduced in the 2017 paper \\\"Attention Is All You Need,\\\" fundamentally changed NLP by replacing recurrent (RNN) and convolutional (CNN) layers with **Self-Attention**.\\n\\nA Transformer model consists of two main parts:\\n1. **The Encoder:** Processes the input sequence (e.g., a prompt) to build a rich, contextual understanding of the input. (Used in models like BERT).\\n2. **The Decoder:** Generates the output sequence one token at a time, conditioned on the input and the tokens it has already generated. (Used in models like GPT).\\n\\n**Generative models (like GPT-3 or Llama) are primarily Decoder-only Transformers.**\\n\\n---\\n\\n## 2. The Generation Process: Step-by-Step\\n\\nText generation is an **autoregressive** process, meaning the model predicts the next word based on all the words that came before it.\\n\\n###\"}]}",
+  {
+   "run": 1,
+   "backend": "gpu",
+   "speculative": "adaptive",
+   "threads": 0,
+   "load_s": 10.26,
+   "engine_init_s": 10.25,
+   "wall_s": 21.02,
+   "first_token_s": 0.638,
+   "prefill_tokens": 20,
+   "prefill_tok_per_s": 35.78,
+   "decode_tokens": 256,
+   "decode_tok_per_s": 12.64,
+   "rss_mb": 2118,
+   "peak_rss_mb": 2619
+  },
+  "TEXT 1: {\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"A Transformer language model generates text through a sophisticated, multi-step process that relies on **attention mechanisms**, **self-supervision**, and **probabilistic prediction**.\\n\\nHere is a detailed breakdown of how this process works, from input to output.\\n\\n---\\n\\n## 1. The Core Architecture: The Transformer\\n\\nThe Transformer architecture, introduced in the 2017 paper \\\"Attention Is All You Need,\\\" fundamentally changed NLP by replacing recurrent (RNN) and convolutional (CNN) layers with **Self-Attention**.\\n\\nA Transformer model consists of two main parts:\\n1. **The Encoder:** Processes the input sequence (e.g., the prompt you typed).\\n2. **The Decoder:** Generates the output sequence (the response).\\n\\n**Note:** Modern generative models like GPT (Generative Pre-trained Transformer) are typically **Decoder-only** models. They are designed to take a prompt and predict the next token, then the next, and so on.\\n\\n## 2. The Generation Process: Step-by-Step\\n\\nText generation is an **autoregressive** process. This means the model generates one piece of text (a \\\"token\\\") at a time, and the output of the previous step becomes part of the input for the\"}]}",
+  {
+   "run": 2,
+   "backend": "gpu",
+   "speculative": "adaptive",
+   "threads": 0,
+   "load_s": 10.26,
+   "engine_init_s": 10.25,
+   "wall_s": 20.27,
+   "first_token_s": 0.548,
+   "prefill_tokens": 20,
+   "prefill_tok_per_s": 42.41,
+   "decode_tokens": 256,
+   "decode_tok_per_s": 13.06,
+   "rss_mb": 2097,
+   "peak_rss_mb": 2619
+  },
+  "TEXT 2: {\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"A Transformer language model generates text through a sophisticated, multi-step process that relies on **attention mechanisms**, **self-supervision**, and **probabilistic prediction**.\\n\\nHere is a detailed breakdown of how this process works, from input to output.\\n\\n---\\n\\n## 1. The Core Architecture: The Transformer\\n\\nThe Transformer architecture, introduced in the 2017 paper \\\"Attention Is All You Need,\\\" fundamentally changed NLP by replacing recurrent (RNN) and convolutional (CNN) layers with **Self-Attention**.\\n\\nA Transformer model consists of two main parts:\\n1. **The Encoder:** Processes the input sequence (e.g., the prompt you typed).\\n2. **The Decoder:** Generates the output sequence (the response).\\n\\n**Note:** Modern generative models like GPT (Generative Pre-trained Transformer) are typically **Decoder-only** models. They are designed to take a prompt and predict the next token, then the next, and so on.\\n\\n## 2. The Generation Process: Step-by-Step\\n\\nText generation is an **autoregressive** process. This means the model generates one piece of text (a \\\"token\\\") at a time, and the output of the previous step becomes part of the input for the\"}]}"
+ ],
+ "memory_after": {
+  "MemAvailable_mb": 4180,
+  "SwapFree_mb": 2436
+ },
+ "samples": [
+  {
+   "at_s": 0.0,
+   "G3D": 39.0,
+   "MID": 39.0,
+   "LITTLE": 39.0,
+   "VIRTUAL-SKIN": 32.8,
+   "BIG": 39.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 5.8,
+   "G3D": 40.0,
+   "MID": 43.0,
+   "LITTLE": 42.0,
+   "VIRTUAL-SKIN": 32.8,
+   "BIG": 43.0,
+   "little_khz": 820000,
+   "mid_khz": 1549000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 11.4,
+   "G3D": 44.0,
+   "MID": 46.0,
+   "LITTLE": 47.0,
+   "VIRTUAL-SKIN": 33.0,
+   "BIG": 46.0,
+   "little_khz": 820000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 17.5,
+   "G3D": 55.0,
+   "MID": 49.0,
+   "LITTLE": 50.0,
+   "VIRTUAL-SKIN": 33.3,
+   "BIG": 51.0,
+   "little_khz": 820000,
+   "mid_khz": 1221000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 23.2,
+   "G3D": 58.0,
+   "MID": 53.0,
+   "LITTLE": 54.0,
+   "VIRTUAL-SKIN": 33.5,
+   "BIG": 55.0,
+   "little_khz": 820000,
+   "mid_khz": 787000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 29.0,
+   "G3D": 59.0,
+   "MID": 52.0,
+   "LITTLE": 54.0,
+   "VIRTUAL-SKIN": 33.8,
+   "BIG": 55.0,
+   "little_khz": 955000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 34.7,
+   "G3D": 51.0,
+   "MID": 50.0,
+   "LITTLE": 51.0,
+   "VIRTUAL-SKIN": 34.3,
+   "BIG": 51.0,
+   "little_khz": 820000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 40.3,
+   "G3D": 44.0,
+   "MID": 45.0,
+   "LITTLE": 45.0,
+   "VIRTUAL-SKIN": 34.9,
+   "BIG": 45.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 45.9,
+   "G3D": 42.0,
+   "MID": 43.0,
+   "LITTLE": 42.0,
+   "VIRTUAL-SKIN": 34.8,
+   "BIG": 43.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 51.5,
+   "G3D": 40.0,
+   "MID": 42.0,
+   "LITTLE": 42.0,
+   "VIRTUAL-SKIN": 33.4,
+   "BIG": 41.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 57.0,
+   "G3D": 50.0,
+   "MID": 45.0,
+   "LITTLE": 46.0,
+   "VIRTUAL-SKIN": 33.0,
+   "BIG": 47.0,
+   "little_khz": 955000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 62.7,
+   "G3D": 54.0,
+   "MID": 48.0,
+   "LITTLE": 49.0,
+   "VIRTUAL-SKIN": 32.7,
+   "BIG": 51.0,
+   "little_khz": 820000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 68.1,
+   "G3D": 57.0,
+   "MID": 50.0,
+   "LITTLE": 51.0,
+   "VIRTUAL-SKIN": 33.0,
+   "BIG": 52.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 73.7,
+   "G3D": 57.0,
+   "MID": 52.0,
+   "LITTLE": 53.0,
+   "VIRTUAL-SKIN": 33.8,
+   "BIG": 54.0,
+   "little_khz": 820000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 79.3,
+   "G3D": 45.0,
+   "MID": 46.0,
+   "LITTLE": 46.0,
+   "VIRTUAL-SKIN": 34.3,
+   "BIG": 46.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 85.1,
+   "G3D": 42.0,
+   "MID": 43.0,
+   "LITTLE": 43.0,
+   "VIRTUAL-SKIN": 34.3,
+   "BIG": 43.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 90.7,
+   "G3D": 42.0,
+   "MID": 46.0,
+   "LITTLE": 45.0,
+   "VIRTUAL-SKIN": 34.2,
+   "BIG": 44.0,
+   "little_khz": 1197000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 96.2,
+   "G3D": 49.0,
+   "MID": 43.0,
+   "LITTLE": 44.0,
+   "VIRTUAL-SKIN": 33.8,
+   "BIG": 45.0,
+   "little_khz": 820000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 101.8,
+   "G3D": 54.0,
+   "MID": 48.0,
+   "LITTLE": 49.0,
+   "VIRTUAL-SKIN": 33.5,
+   "BIG": 51.0,
+   "little_khz": 820000,
+   "mid_khz": 648000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 107.4,
+   "G3D": 58.0,
+   "MID": 50.0,
+   "LITTLE": 51.0,
+   "VIRTUAL-SKIN": 33.6,
+   "BIG": 54.0,
+   "little_khz": 820000,
+   "mid_khz": 648000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 112.9,
+   "G3D": 59.0,
+   "MID": 52.0,
+   "LITTLE": 52.0,
+   "VIRTUAL-SKIN": 34.1,
+   "BIG": 54.0,
+   "little_khz": 820000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  }
+ ]
+}

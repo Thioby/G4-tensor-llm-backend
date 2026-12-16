@@ -1,0 +1,369 @@
+{
+ "name": "speculative/cpu-off",
+ "note": "Gemma 4 E4B in LiteRT-LM, chat question (runner default prompt, through the conversation API with the chat template), up to 256 generated tokens, greedy, 3 runs with 20 s pauses, POS closed, on charger, screen on, start at cores <= 45 C and skin <= 33 C",
+ "started_at": "2026-12-16T14:39:57",
+ "device": {
+  "model": "Pixel 10a",
+  "soc": "Tensor G4",
+  "android": "17",
+  "build": "CP2A.260605.012"
+ },
+ "memory_before": {
+  "MemAvailable_mb": 4091,
+  "SwapFree_mb": 2562
+ },
+ "temperatures_before": {
+  "G3D": 36.0,
+  "MID": 37.0,
+  "LITTLE": 37.0,
+  "VIRTUAL-SKIN": 32.9,
+  "BIG": 37.0
+ },
+ "command": "./litertlm_baseline --model models/gemma-4-E4B-it.litertlm --backend cpu --cache-dir /data/local/tmp/g4bench/cache --max-output-tokens 256 --speculative off --show-text 1 --runs 3 --pause-seconds 20",
+ "seconds": 144.6,
+ "output": [
+  {
+   "run": 0,
+   "backend": "cpu",
+   "speculative": "off",
+   "threads": 0,
+   "load_s": 1.73,
+   "engine_init_s": 1.73,
+   "wall_s": 34.1,
+   "first_token_s": 3.78,
+   "prefill_tokens": 20,
+   "prefill_tok_per_s": 5.46,
+   "decode_tokens": 256,
+   "decode_tok_per_s": 8.41,
+   "rss_mb": 4102,
+   "peak_rss_mb": 4284
+  },
+  "TEXT 0: {\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"A Transformer language model generates text through a sophisticated, multi-step process that relies on **attention mechanisms**, **vector representations**, and **probabilistic prediction**. It doesn't \\\"think\\\" in the human sense; rather, it calculates the most statistically probable next word (or token) based on the context it has processed.\\n\\nHere is a detailed, step-by-step breakdown of how this generation process works, typically in a **decoder-only** architecture (like GPT-3 or Llama), which is the standard for text generation.\\n\\n---\\n\\n## Phase 1: Input Processing (Encoding the Context)\\n\\nBefore the model can generate anything, it must understand the input prompt (the context).\\n\\n### 1. Tokenization\\nThe raw text input (e.g., \\\"The cat sat on the mat.\\\") is broken down into smaller units called **tokens**. These tokens can be whole words, sub-words (like \\\"ing\\\" or \\\"un\\\"), or even individual characters.\\n\\n*   **Example:** \\\"The cat sat\\\" $\\\\rightarrow$ `[The]`, `[cat]`, `[sat]`\\n\\n### 2. Embedding\\nEach token is converted into a high-dimensional numerical vector called an **embedding**. This vector represents\"}]}",
+  {
+   "run": 1,
+   "backend": "cpu",
+   "speculative": "off",
+   "threads": 0,
+   "load_s": 1.73,
+   "engine_init_s": 1.73,
+   "wall_s": 31.35,
+   "first_token_s": 2.019,
+   "prefill_tokens": 20,
+   "prefill_tok_per_s": 10.5,
+   "decode_tokens": 256,
+   "decode_tok_per_s": 8.7,
+   "rss_mb": 4102,
+   "peak_rss_mb": 4284
+  },
+  "TEXT 1: {\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"A Transformer language model generates text through a sophisticated, multi-step process that relies on **attention mechanisms**, **vector representations**, and **probabilistic prediction**. It doesn't \\\"think\\\" in the human sense; rather, it calculates the most statistically probable next word (or token) based on the context it has processed.\\n\\nHere is a detailed, step-by-step breakdown of how this generation process works, typically in a **decoder-only** architecture (like GPT-3 or Llama), which is the standard for text generation.\\n\\n---\\n\\n## Phase 1: Input Processing (Encoding the Context)\\n\\nBefore the model can generate anything, it must understand the input prompt (the context).\\n\\n### 1. Tokenization\\nThe raw text input (e.g., \\\"The cat sat on the mat.\\\") is broken down into smaller units called **tokens**. These tokens can be whole words, sub-words (like \\\"ing\\\" or \\\"un\\\"), or even individual characters.\\n\\n*   **Example:** \\\"The cat sat\\\" $\\\\rightarrow$ `[The]`, `[cat]`, `[sat]`\\n\\n### 2. Embedding\\nEach token is converted into a high-dimensional numerical vector called an **embedding**. This vector represents\"}]}",
+  {
+   "run": 2,
+   "backend": "cpu",
+   "speculative": "off",
+   "threads": 0,
+   "load_s": 1.73,
+   "engine_init_s": 1.73,
+   "wall_s": 35.75,
+   "first_token_s": 2.137,
+   "prefill_tokens": 20,
+   "prefill_tok_per_s": 9.97,
+   "decode_tokens": 256,
+   "decode_tok_per_s": 7.59,
+   "rss_mb": 4102,
+   "peak_rss_mb": 4284
+  },
+  "TEXT 2: {\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"A Transformer language model generates text through a sophisticated, multi-step process that relies on **attention mechanisms**, **vector representations**, and **probabilistic prediction**. It doesn't \\\"think\\\" in the human sense; rather, it calculates the most statistically probable next word (or token) based on the context it has processed.\\n\\nHere is a detailed, step-by-step breakdown of how this generation process works, typically in a **decoder-only** architecture (like GPT-3 or Llama), which is the standard for text generation.\\n\\n---\\n\\n## Phase 1: Input Processing (Encoding the Context)\\n\\nBefore the model can generate anything, it must understand the input prompt (the context).\\n\\n### 1. Tokenization\\nThe raw text input (e.g., \\\"The cat sat on the mat.\\\") is broken down into smaller units called **tokens**. These tokens can be whole words, sub-words (like \\\"ing\\\" or \\\"un\\\"), or even individual characters.\\n\\n*   **Example:** \\\"The cat sat\\\" $\\\\rightarrow$ `[The]`, `[cat]`, `[sat]`\\n\\n### 2. Embedding\\nEach token is converted into a high-dimensional numerical vector called an **embedding**. This vector represents\"}]}"
+ ],
+ "memory_after": {
+  "MemAvailable_mb": 4261,
+  "SwapFree_mb": 2590
+ },
+ "samples": [
+  {
+   "at_s": 0.0,
+   "G3D": 36.0,
+   "MID": 37.0,
+   "LITTLE": 37.0,
+   "VIRTUAL-SKIN": 32.9,
+   "BIG": 37.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 5.5,
+   "G3D": 46.0,
+   "MID": 51.0,
+   "LITTLE": 54.0,
+   "VIRTUAL-SKIN": 32.8,
+   "BIG": 79.0,
+   "little_khz": 820000,
+   "mid_khz": 787000,
+   "big_khz": 2802000
+  },
+  {
+   "at_s": 11.1,
+   "G3D": 56.0,
+   "MID": 82.0,
+   "LITTLE": 71.0,
+   "VIRTUAL-SKIN": 32.7,
+   "BIG": 86.0,
+   "little_khz": 820000,
+   "mid_khz": 2245000,
+   "big_khz": 3015000
+  },
+  {
+   "at_s": 16.7,
+   "G3D": 64.0,
+   "MID": 94.0,
+   "LITTLE": 81.0,
+   "VIRTUAL-SKIN": 32.7,
+   "BIG": 90.0,
+   "little_khz": 1197000,
+   "mid_khz": 2600000,
+   "big_khz": 3105000
+  },
+  {
+   "at_s": 22.3,
+   "G3D": 65.0,
+   "MID": 95.0,
+   "LITTLE": 83.0,
+   "VIRTUAL-SKIN": 33.7,
+   "BIG": 90.0,
+   "little_khz": 1328000,
+   "mid_khz": 2600000,
+   "big_khz": 3105000
+  },
+  {
+   "at_s": 27.8,
+   "G3D": 67.0,
+   "MID": 97.0,
+   "LITTLE": 85.0,
+   "VIRTUAL-SKIN": 34.6,
+   "BIG": 92.0,
+   "little_khz": 1197000,
+   "mid_khz": 2600000,
+   "big_khz": 3105000
+  },
+  {
+   "at_s": 33.4,
+   "G3D": 68.0,
+   "MID": 94.0,
+   "LITTLE": 84.0,
+   "VIRTUAL-SKIN": 37.4,
+   "BIG": 91.0,
+   "little_khz": 1098000,
+   "mid_khz": 2600000,
+   "big_khz": 3105000
+  },
+  {
+   "at_s": 38.9,
+   "G3D": 58.0,
+   "MID": 60.0,
+   "LITTLE": 60.0,
+   "VIRTUAL-SKIN": 37.7,
+   "BIG": 60.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 44.5,
+   "G3D": 50.0,
+   "MID": 50.0,
+   "LITTLE": 50.0,
+   "VIRTUAL-SKIN": 37.5,
+   "BIG": 50.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 50.1,
+   "G3D": 46.0,
+   "MID": 47.0,
+   "LITTLE": 46.0,
+   "VIRTUAL-SKIN": 36.3,
+   "BIG": 46.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 55.6,
+   "G3D": 44.0,
+   "MID": 45.0,
+   "LITTLE": 44.0,
+   "VIRTUAL-SKIN": 35.7,
+   "BIG": 44.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 61.2,
+   "G3D": 60.0,
+   "MID": 95.0,
+   "LITTLE": 79.0,
+   "VIRTUAL-SKIN": 34.1,
+   "BIG": 87.0,
+   "little_khz": 1098000,
+   "mid_khz": 2600000,
+   "big_khz": 3105000
+  },
+  {
+   "at_s": 66.8,
+   "G3D": 66.0,
+   "MID": 96.0,
+   "LITTLE": 83.0,
+   "VIRTUAL-SKIN": 34.4,
+   "BIG": 90.0,
+   "little_khz": 1197000,
+   "mid_khz": 1795000,
+   "big_khz": 3105000
+  },
+  {
+   "at_s": 72.4,
+   "G3D": 68.0,
+   "MID": 96.0,
+   "LITTLE": 84.0,
+   "VIRTUAL-SKIN": 35.4,
+   "BIG": 90.0,
+   "little_khz": 1197000,
+   "mid_khz": 2600000,
+   "big_khz": 3105000
+  },
+  {
+   "at_s": 78.0,
+   "G3D": 69.0,
+   "MID": 95.0,
+   "LITTLE": 84.0,
+   "VIRTUAL-SKIN": 36.4,
+   "BIG": 90.0,
+   "little_khz": 1197000,
+   "mid_khz": 2600000,
+   "big_khz": 3105000
+  },
+  {
+   "at_s": 83.6,
+   "G3D": 70.0,
+   "MID": 94.0,
+   "LITTLE": 84.0,
+   "VIRTUAL-SKIN": 37.1,
+   "BIG": 91.0,
+   "little_khz": 1197000,
+   "mid_khz": 2600000,
+   "big_khz": 3105000
+  },
+  {
+   "at_s": 89.2,
+   "G3D": 64.0,
+   "MID": 67.0,
+   "LITTLE": 67.0,
+   "VIRTUAL-SKIN": 37.4,
+   "BIG": 67.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 94.7,
+   "G3D": 52.0,
+   "MID": 53.0,
+   "LITTLE": 53.0,
+   "VIRTUAL-SKIN": 37.6,
+   "BIG": 53.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 100.3,
+   "G3D": 48.0,
+   "MID": 49.0,
+   "LITTLE": 49.0,
+   "VIRTUAL-SKIN": 37.5,
+   "BIG": 51.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 105.8,
+   "G3D": 46.0,
+   "MID": 47.0,
+   "LITTLE": 46.0,
+   "VIRTUAL-SKIN": 37.4,
+   "BIG": 46.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 111.4,
+   "G3D": 56.0,
+   "MID": 79.0,
+   "LITTLE": 70.0,
+   "VIRTUAL-SKIN": 36.7,
+   "BIG": 81.0,
+   "little_khz": 1197000,
+   "mid_khz": 2367000,
+   "big_khz": 3015000
+  },
+  {
+   "at_s": 116.9,
+   "G3D": 61.0,
+   "MID": 85.0,
+   "LITTLE": 74.0,
+   "VIRTUAL-SKIN": 35.5,
+   "BIG": 80.0,
+   "little_khz": 1197000,
+   "mid_khz": 2130000,
+   "big_khz": 3105000
+  },
+  {
+   "at_s": 122.6,
+   "G3D": 63.0,
+   "MID": 84.0,
+   "LITTLE": 76.0,
+   "VIRTUAL-SKIN": 35.9,
+   "BIG": 81.0,
+   "little_khz": 1328000,
+   "mid_khz": 2245000,
+   "big_khz": 2970000
+  },
+  {
+   "at_s": 128.2,
+   "G3D": 63.0,
+   "MID": 81.0,
+   "LITTLE": 74.0,
+   "VIRTUAL-SKIN": 37.0,
+   "BIG": 80.0,
+   "little_khz": 1197000,
+   "mid_khz": 1795000,
+   "big_khz": 2914000
+  },
+  {
+   "at_s": 133.8,
+   "G3D": 64.0,
+   "MID": 79.0,
+   "LITTLE": 74.0,
+   "VIRTUAL-SKIN": 37.5,
+   "BIG": 79.0,
+   "little_khz": 1197000,
+   "mid_khz": 1945000,
+   "big_khz": 2914000
+  },
+  {
+   "at_s": 139.3,
+   "G3D": 63.0,
+   "MID": 76.0,
+   "LITTLE": 73.0,
+   "VIRTUAL-SKIN": 37.7,
+   "BIG": 81.0,
+   "little_khz": 1197000,
+   "mid_khz": 1795000,
+   "big_khz": 2687000
+  }
+ ]
+}

@@ -9,6 +9,7 @@ Dedykowany silnik inferencji LLM dla jednego układu: Google Tensor G4 w Pixelu 
 | Gemma 4 E4B na Pixelu 10a | Dekodowanie (tok/s) | Prefill (tok/s) |
 | --- | --- | --- |
 | LiteRT-LM GPU (silnik aplikacji POS) | 9,6–9,8 | 255–309 |
+| LiteRT-LM GPU z dekodowaniem spekulatywnym (POS go nie włącza) | 12,3–13,8 | bez zmian |
 | LiteRT-LM CPU | 8,6 → 6,5 | 49–73 |
 | Nasz silnik v0, CPU | 8,1 → 6,6 | 14–16 |
 | llama.cpp, CPU | 5,6 | 19 |

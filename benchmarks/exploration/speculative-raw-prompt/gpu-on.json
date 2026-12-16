@@ -1,0 +1,271 @@
+{
+ "name": "speculative/gpu-on",
+ "note": "Gemma 4 E4B in LiteRT-LM, real prompt (runner default), up to 256 generated tokens, greedy, 3 runs with 20 s pauses, POS closed, on charger, screen on, start at cores <= 45 C and skin <= 33 C",
+ "started_at": "2026-12-16T14:17:26",
+ "device": {
+  "model": "Pixel 10a",
+  "soc": "Tensor G4",
+  "android": "17",
+  "build": "CP2A.260605.012"
+ },
+ "memory_before": {
+  "MemAvailable_mb": 3847,
+  "SwapFree_mb": 1808
+ },
+ "temperatures_before": {
+  "G3D": 36.0,
+  "MID": 37.0,
+  "LITTLE": 36.0,
+  "VIRTUAL-SKIN": 28.9,
+  "BIG": 36.0
+ },
+ "command": "./litertlm_baseline --model models/gemma-4-E4B-it.litertlm --backend gpu --cache-dir /data/local/tmp/g4bench/cache --max-output-tokens 256 --speculative on --show-text 1 --runs 3 --pause-seconds 20",
+ "seconds": 89.1,
+ "output": [
+  "INFO: Loaded OpenCL library with dlopen.",
+  {
+   "run": 0,
+   "backend": "gpu",
+   "speculative": "on",
+   "threads": 0,
+   "load_s": 10.05,
+   "engine_init_s": 10.04,
+   "wall_s": 12.25,
+   "first_token_s": 0.648,
+   "prefill_tokens": 12,
+   "prefill_tok_per_s": 19.89,
+   "decode_tokens": 256,
+   "decode_tok_per_s": 22.31,
+   "rss_mb": 2219,
+   "peak_rss_mb": 2224
+  },
+  "TEXT 0:  111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+  {
+   "run": 1,
+   "backend": "gpu",
+   "speculative": "on",
+   "threads": 0,
+   "load_s": 10.05,
+   "engine_init_s": 10.04,
+   "wall_s": 11.81,
+   "first_token_s": 0.5,
+   "prefill_tokens": 12,
+   "prefill_tok_per_s": 26.26,
+   "decode_tokens": 256,
+   "decode_tok_per_s": 22.97,
+   "rss_mb": 2081,
+   "peak_rss_mb": 2224
+  },
+  "TEXT 1:  111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+  {
+   "run": 2,
+   "backend": "gpu",
+   "speculative": "on",
+   "threads": 0,
+   "load_s": 10.05,
+   "engine_init_s": 10.04,
+   "wall_s": 11.97,
+   "first_token_s": 0.492,
+   "prefill_tokens": 12,
+   "prefill_tok_per_s": 26.82,
+   "decode_tokens": 256,
+   "decode_tok_per_s": 22.68,
+   "rss_mb": 2015,
+   "peak_rss_mb": 2224
+  },
+  "TEXT 2:  111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+ ],
+ "memory_after": {
+  "MemAvailable_mb": 4034,
+  "SwapFree_mb": 1687
+ },
+ "samples": [
+  {
+   "at_s": 0.0,
+   "G3D": 36.0,
+   "MID": 37.0,
+   "LITTLE": 36.0,
+   "VIRTUAL-SKIN": 28.9,
+   "BIG": 36.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 5.5,
+   "G3D": 37.0,
+   "MID": 44.0,
+   "LITTLE": 39.0,
+   "VIRTUAL-SKIN": 28.2,
+   "BIG": 38.0,
+   "little_khz": 820000,
+   "mid_khz": 1795000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 11.0,
+   "G3D": 41.0,
+   "MID": 50.0,
+   "LITTLE": 45.0,
+   "VIRTUAL-SKIN": 28.0,
+   "BIG": 45.0,
+   "little_khz": 820000,
+   "mid_khz": 2600000,
+   "big_khz": 2294000
+  },
+  {
+   "at_s": 16.7,
+   "G3D": 51.0,
+   "MID": 43.0,
+   "LITTLE": 45.0,
+   "VIRTUAL-SKIN": 27.9,
+   "BIG": 48.0,
+   "little_khz": 820000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 22.2,
+   "G3D": 52.0,
+   "MID": 45.0,
+   "LITTLE": 46.0,
+   "VIRTUAL-SKIN": 28.2,
+   "BIG": 48.0,
+   "little_khz": 820000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 27.7,
+   "G3D": 39.0,
+   "MID": 40.0,
+   "LITTLE": 39.0,
+   "VIRTUAL-SKIN": 29.1,
+   "BIG": 39.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 33.2,
+   "G3D": 37.0,
+   "MID": 37.0,
+   "LITTLE": 38.0,
+   "VIRTUAL-SKIN": 29.4,
+   "BIG": 37.0,
+   "little_khz": 1098000,
+   "mid_khz": 1221000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 38.8,
+   "G3D": 35.0,
+   "MID": 36.0,
+   "LITTLE": 35.0,
+   "VIRTUAL-SKIN": 29.0,
+   "BIG": 36.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 44.3,
+   "G3D": 40.0,
+   "MID": 36.0,
+   "LITTLE": 36.0,
+   "VIRTUAL-SKIN": 28.8,
+   "BIG": 39.0,
+   "little_khz": 820000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 49.8,
+   "G3D": 49.0,
+   "MID": 42.0,
+   "LITTLE": 42.0,
+   "VIRTUAL-SKIN": 28.4,
+   "BIG": 45.0,
+   "little_khz": 820000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 55.3,
+   "G3D": 52.0,
+   "MID": 44.0,
+   "LITTLE": 45.0,
+   "VIRTUAL-SKIN": 28.3,
+   "BIG": 47.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 2499000
+  },
+  {
+   "at_s": 60.8,
+   "G3D": 37.0,
+   "MID": 38.0,
+   "LITTLE": 38.0,
+   "VIRTUAL-SKIN": 28.9,
+   "BIG": 38.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 66.3,
+   "G3D": 35.0,
+   "MID": 36.0,
+   "LITTLE": 36.0,
+   "VIRTUAL-SKIN": 29.0,
+   "BIG": 36.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 71.9,
+   "G3D": 35.0,
+   "MID": 36.0,
+   "LITTLE": 36.0,
+   "VIRTUAL-SKIN": 29.4,
+   "BIG": 35.0,
+   "little_khz": 820000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 77.6,
+   "G3D": 45.0,
+   "MID": 39.0,
+   "LITTLE": 39.0,
+   "VIRTUAL-SKIN": 28.8,
+   "BIG": 40.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 83.1,
+   "G3D": 49.0,
+   "MID": 42.0,
+   "LITTLE": 43.0,
+   "VIRTUAL-SKIN": 28.5,
+   "BIG": 46.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 88.6,
+   "G3D": 48.0,
+   "MID": 48.0,
+   "LITTLE": 52.0,
+   "VIRTUAL-SKIN": 28.6,
+   "BIG": 74.0,
+   "little_khz": 1098000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  }
+ ]
+}

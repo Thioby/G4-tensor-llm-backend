@@ -20,6 +20,25 @@ Wnioski:
 4. **Sufit z modelu roofline się potwierdza.** 9,8 tok/s na GPU to ~30 GB/s magistrali podzielone przez ~3 GB wag czytanych na token. Szybciej da się tylko czytając mniej bajtów.
 5. **Założenie „dekodowanie na CPU, prefill na GPU" nie pasuje do tego telefonu.** CPU osiąga sufit tylko przez pierwsze sekundy; GPU trzyma go bez końca. Dekodowanie własnego silnika też powinno iść na GPU.
 
+## Dekodowanie spekulatywne w LiteRT-LM
+
+LiteRT-LM ma wbudowane dekodowanie spekulatywne: mały „drafter" (MTP) w pliku `.litertlm` zgaduje kolejny token, a model sprawdza go w tym samym przebiegu. POS go nie włącza: `llm_runner.dart` woła `FlutterEdgeAi.getActiveModel(maxTokens:, preferredBackend:)` bez `enableSpeculativeDecoding`, a domyślnie silnik nie spekuluje.
+
+Pytanie czatu (20 tokenów promptu, przez API rozmowy z szablonem czatu), 256 tokenów odpowiedzi, zachłannie, 3 biegi. Surowe wyniki z tekstami odpowiedzi: [benchmarks/speculative/](../benchmarks/speculative/).
+
+| LiteRT-LM, Gemma 4 E4B | Dekodowanie, biegi 1 / 2 / 3 (tok/s) | Czas 256 tokenów | Szczyt: rdzenie / obudowa | Szczyt RSS |
+| --- | --- | --- | --- | --- |
+| GPU, bez spekulacji (POS dziś) | 9,14 / 9,63 / 9,59 | 27,2–28,8 s | 70 °C / 34,6 °C | 2,5 GB |
+| **GPU, spekulacja włączona** | **12,33 / 13,25 / 13,81** | **19,1–21,6 s** | 59 °C / 34,5 °C | 2,5 GB |
+| GPU, spekulacja adaptacyjna | 11,96 / 12,64 / 13,06 | 20,3–22,2 s | 59 °C / 34,9 °C | 2,6 GB |
+| CPU, bez spekulacji | 8,41 / 8,70 / 7,59 | 31,4–35,8 s | 97 °C / 37,7 °C | 4,3 GB |
+| CPU, spekulacja włączona | 10,60 / 11,22 / 11,21 | 24,7–28,0 s | 97 °C / 36,9 °C | 4,6 GB |
+
+- **Na GPU to +35–44% dekodowania bez zmiany modelu i bez własnego silnika.** Czas do pierwszego tokenu i prefill się nie zmieniają, pamięć rośnie o ~0,1 GB.
+- **Na CPU odpowiedź jest identyczna znak w znak** z wersją bez spekulacji (+26–48%).
+- **Na GPU odpowiedź nie jest identyczna**: pierwsze 186 znaków się zgadza, dalej tekst jest inny, choć równie sensowny. W trybie adaptacyjnym biegi różnią się też między sobą. Nagłówek API obiecuje bezstratność przy `lenience = 0`; na GPU sprawdzanie kilku tokenów naraz daje inne zaokrąglenia i przy prawie równych kandydatach wygrywa inny token. Przed włączeniem w POS-ie trzeba to ocenić na promptach asystenta, szczególnie na wywołaniach narzędzi.
+- **Zysk zależy od tekstu.** Mierzony był jeden angielski prompt. Im bardziej przewidywalna odpowiedź, tym więcej trafionych zgadnięć: na zdegenerowanym wyjściu (same powtórzenia) GPU doszło do 22–23 tok/s, co jest górną granicą, nie wynikiem.
+
 ## Co porównano
 
 | | Silnik | Wagi |
@@ -89,6 +108,7 @@ Silnik v0 nie ma tokenizera (identyfikatory tokenów bierzemy z `llama-tokenize`
 ## Pułapki pomiarowe
 
 - **Temperatura obudowy na starcie zmienia wynik o kilkanaście procent.** Ten sam kod dał 10,4 tok/s przy starcie z 30,7 °C i 9,0 tok/s z 35,8 °C. Schłodzenie samych rdzeni do 45 °C nie wystarcza. Serie z [benchmarks/exploration/](../benchmarks/exploration/) tego nie pilnowały i nie nadają się do porównań między silnikami.
+- **Surowy prompt bez szablonu czatu daje bełkot.** `litert_lm_session_generate_content` nie nakłada szablonu; Gemma odpowiada wtedy powtórzeniami („11, 11, 11…"), a spekulacja na takim wyjściu pokazuje fałszywe 22 tok/s. Serie z [benchmarks/exploration/speculative-raw-prompt/](../benchmarks/exploration/speculative-raw-prompt/) są przez to nieważne. Prawdziwe odpowiedzi mierzy `litertlm_baseline --max-output-tokens N` (API rozmowy) z `--show-text 1` do kontroli tekstu.
 - **Otwarty POS zabiera 2,7 GB.** Z modelem w tle zostaje ~1,1 GB wolnej pamięci, system stronicuje, a pomiar się zawiesza.
 - **Pierwsze uruchomienie LiteRT-LM jest dużo wolniejsze**: ładowanie trwało 22,8 s (CPU) i 48,3 s (GPU), kolejne 2 s i 9 s.
 
@@ -115,8 +135,19 @@ python3 scripts/run_on_device.py --serial $SERIAL --name compare/g4-cpu \
 
 | Kierunek | Dlaczego | Koszt |
 | --- | --- | --- |
-| Zostać przy LiteRT-LM GPU w POS-ie | wygrywa w każdej kolumnie | zero |
+| Zostać przy LiteRT-LM GPU w POS-ie i włączyć dekodowanie spekulatywne | wygrywa w każdej kolumnie; spekulacja daje +35–44% dekodowania | jeden parametr (`enableSpeculativeDecoding: true`) plus ocena jakości na promptach asystenta |
 | Mniej bajtów na token | jedyna droga powyżej ~10 tok/s; lista wyjściowa daje −21% i jest sprawdzona, niski bit i spekulacja dałyby więcej | wymaga silnika, który to umie: własnego albo zmian w LiteRT-LM |
 | Dekodowanie własnego silnika na GPU | CPU nie utrzymuje sufitu dłużej niż kilkanaście sekund | backend Vulkan albo OpenCL od zera |
 | Prefill wsadowy | bez niego własny silnik jest nieużywalny przy długich promptach | średni na CPU, duży na GPU |
 | Pomiar na prawdziwych promptach POS-a | prompty asystenta są długie, więc o odczuwalnej szybkości decyduje prefill | mały |
+
+## TensorFold jako punkt odniesienia
+
+[TensorFold](https://github.com/ThinkOffApp/tensorfold-android) uruchamia na telefonie model 35B i pisze 7–15 tok/s. Nie łamie sufitu z roofline, tylko czyta mniej bajtów na token, tymi samymi drogami, które są w tabeli wyżej:
+
+- **Model MoE** (Qwen4-35B-A3B): z 35 mld parametrów na token pracuje ~3 mld. Wagi (43,7 GiB) leżą na dysku, wybrani eksperci są doczytywani do pamięci podręcznej 3,5–4,6 GB.
+- **Niski bit**: 4 bity w trybie dokładnym, 2 bity w szybkim. Koszt jest zmierzony przez autorów: wagi 4-bitowe wybierają ten sam token co 8-bitowe w 85,9% przypadków (8-bitowe: 97,9%).
+- **Dwa tokeny na przebieg** przez głowę draftującą, czyli to samo, co LiteRT-LM robi drafterem MTP.
+- **Całość na GPU przez Vulkan**, bez ścieżki CPU. Czytanie promptu w trybie szybkim idzie przez NPU Qualcomma (Hexagon HMX).
+
+Na Pixelu 10a nie da się tego uruchomić w obecnej postaci: aplikacja wymaga ~49 GB wolnego miejsca i 12 GB RAM (Pixel ma 8), działa dotąd tylko na Adreno 750–840, a `DeviceSupport.java` odnotowuje, że żaden telefon z Mali jeszcze nie przeszedł. Ścieżka NPU jest tylko dla Snapdragona. Silnik ([ThinkOffApp/TensorFold](https://github.com/ThinkOffApp/TensorFold), Apache 2.0) jest natomiast gotowym przykładem dekodowania na Vulkanie i strumieniowania ekspertów, gdyby własny silnik na GPU miał powstać.
