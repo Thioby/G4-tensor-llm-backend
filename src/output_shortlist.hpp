@@ -42,6 +42,7 @@ private:
     int32_t hidden_levels_ = 0;
     std::vector<uint8_t> signs_by_group_;
     std::vector<float> row_magnitudes_;
+    std::vector<uint32_t> poorly_estimated_rows_;
     std::array<Ranking, kMostTokensAtOnce> ranking_of_;
 };
 

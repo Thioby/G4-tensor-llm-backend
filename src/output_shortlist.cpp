@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <numeric>
 
 namespace g4 {
 
@@ -18,6 +19,8 @@ constexpr uint32_t kGroupsPerTile = 64;
 constexpr uint32_t kSampleStride = 64;
 constexpr int32_t kLargestInt16 = 32767;
 constexpr int32_t kLargestLevelCount = 15;
+constexpr uint32_t kPoorlyEstimatedRows = 1024;
+
 inline void fill_sums_by_nibble(const int8_t* four_values, int8_t* sums) {
     sums[0] = 0;
     for (uint32_t bits = 1; bits < 16; ++bits) {
@@ -37,6 +40,7 @@ void OutputShortlist::build(const Tensor& output_rows, WorkerPool& pool) {
 
     signs_by_group_.assign(group_count * group_bytes, 0);
     row_magnitudes_.assign(static_cast<size_t>(group_count) * kRowsPerGroup, 0);
+    std::vector<float> flatness(rows_);
     const uint32_t tile_count = (group_count + kGroupsPerTile - 1) / kGroupsPerTile;
     pool.for_each_tile(tile_count, [&](uint32_t tile) {
         const uint32_t first_row = tile * kGroupsPerTile * kRowsPerGroup;
@@ -46,18 +50,28 @@ void OutputShortlist::build(const Tensor& output_rows, WorkerPool& pool) {
             expand_embedding_row(output_rows, row, 1.0f, weights.data());
             uint8_t* signs = signs_by_group_.data() + (row / kRowsPerGroup) * group_bytes + row % kRowsPerGroup;
             float magnitude = 0;
+            float squares = 0;
             for (uint32_t byte = 0; byte < sign_bytes_per_row_; ++byte) {
                 uint8_t negatives = 0;
                 for (uint32_t bit = 0; bit < 8; ++bit) {
                     const float weight = weights[byte * 8 + bit];
                     negatives |= static_cast<uint8_t>((weight < 0) << bit);
                     magnitude += std::fabs(weight);
+                    squares += weight * weight;
                 }
                 signs[byte * kRowsPerGroup] = negatives;
             }
             row_magnitudes_[row] = magnitude / static_cast<float>(columns_);
+            flatness[row] = squares > 0 ? magnitude / std::sqrt(squares) : INFINITY;
         }
     });
+    poorly_estimated_rows_.resize(rows_);
+    std::iota(poorly_estimated_rows_.begin(), poorly_estimated_rows_.end(), 0);
+    const uint32_t kept = std::min(rows_, kPoorlyEstimatedRows);
+    std::nth_element(poorly_estimated_rows_.begin(), poorly_estimated_rows_.begin() + kept - 1,
+                     poorly_estimated_rows_.end(),
+                     [&](uint32_t left, uint32_t right) { return flatness[left] < flatness[right]; });
+    poorly_estimated_rows_.resize(kept);
 }
 
 void OutputShortlist::prepare_lookup(const float* hidden, Ranking& ranking) const {
@@ -142,6 +156,7 @@ void OutputShortlist::estimate(const PerToken<float>& hidden, uint32_t first_tok
         std::nth_element(ranking.sample.begin(), ranking.sample.begin() + samples_above, ranking.sample.end(),
                          std::greater<float>());
         ranking.lowest_kept = ranking.sample[samples_above];
+        for (uint32_t row : poorly_estimated_rows_) ranking.estimates[row] = INFINITY;
     });
 }
 
