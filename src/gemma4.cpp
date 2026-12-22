@@ -1,5 +1,7 @@
 #include "gemma4.hpp"
 
+#include "embedding_rows.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -7,11 +9,28 @@ namespace g4 {
 
 namespace {
 
-constexpr uint32_t kCandidatesPerTile = 64;
+constexpr uint32_t kTokensAttendingTogether = 4;
+constexpr uint32_t kTokensChosenTogether = 2;
+constexpr uint32_t kOutputRowsPerTile = 2048;
+constexpr uint32_t kOutputRowsReadTogether = 32;
+constexpr uint32_t kFeedForwardBlocksPerTile = 64;
+constexpr uint32_t kHeadScoresAlignment = 16;
 
 uint32_t rows_per_tile(const Tensor& weights, uint32_t tile_bytes) {
     const uint64_t row_bytes = weights.bytes / weights.rows();
-    return static_cast<uint32_t>(std::max<uint64_t>(1, tile_bytes / row_bytes));
+    return static_cast<uint32_t>(std::max<uint64_t>(2, tile_bytes / row_bytes / 2 * 2));
+}
+
+uint32_t tiles_covering(uint32_t count, uint32_t per_tile) { return (count + per_tile - 1) / per_tile; }
+
+void keep_better(NextToken& best, uint32_t token, float logit) {
+    if (logit > best.logit) {
+        best.runner_up_logit = best.logit;
+        best.logit = logit;
+        best.token = token;
+    } else {
+        best.runner_up_logit = std::max(best.runner_up_logit, logit);
+    }
 }
 
 }
@@ -53,13 +72,29 @@ bool Gemma4::load(const GgufFile& file, uint32_t context_tokens, std::string* pr
 
     token_embedding_ = required("token_embd.weight");
     layer_token_embedding_ = required("per_layer_token_embd.weight");
-    layer_input_projection_ = required("per_layer_model_proj.weight");
+    const Tensor* projection = required("per_layer_model_proj.weight");
     layer_input_norm_ = required("per_layer_proj_norm.weight");
     output_norm_ = required("output_norm.weight");
     rotation_factors_ = required("rope_freqs.weight");
     if (!complete) return false;
+    if (!can_read_embedding_rows(*token_embedding_) || token_embedding_->type == TensorType::Q4_0 ||
+        !can_read_embedding_rows(*layer_token_embedding_)) {
+        *problem = "token embeddings must be Q6_K or Q8_0";
+        return false;
+    }
+    layer_input_projection_ = *projection;
+    if (projection->type == TensorType::F16) {
+        converted_projection_.resize(projection->columns() * projection->rows());
+        half_to_bf16(reinterpret_cast<const uint16_t*>(projection->data), converted_projection_.size(),
+                     converted_projection_.data());
+        layer_input_projection_.type = TensorType::BF16;
+        layer_input_projection_.data = reinterpret_cast<const uint8_t*>(converted_projection_.data());
+    } else if (projection->type != TensorType::BF16) {
+        *problem = "per-layer projection must be F16 or BF16";
+        return false;
+    }
     vocabulary_size_ = static_cast<uint32_t>(token_embedding_->rows());
-    weight_bytes_read_per_token_ = token_embedding_->bytes + layer_input_projection_->bytes;
+    weight_bytes_read_per_pass_ = token_embedding_->bytes + layer_input_projection_.bytes;
 
     layers_.resize(layer_count);
     for (uint32_t index = 0; index < layer_count; ++index) {
@@ -95,145 +130,162 @@ bool Gemma4::load(const GgufFile& file, uint32_t context_tokens, std::string* pr
         layer.output_scale = output_scale->floats()[0];
         for (const Tensor* streamed : {layer.query, layer.key, layer.value, layer.attention_output, layer.gate,
                                        layer.up, layer.down, layer.embedding_gate, layer.embedding_projection}) {
-            if (streamed) weight_bytes_read_per_token_ += streamed->bytes;
+            if (!streamed) continue;
+            weight_bytes_read_per_pass_ += streamed->bytes;
+            if (streamed->type != TensorType::Q4_0 || streamed->rows() % 2 || streamed->columns() % (4 * kBlockWidth)) {
+                *problem = "layer weights must be Q4_0 with even rows and columns divisible by 128";
+                return false;
+            }
         }
-        if (keeps_memory) {
-            const size_t halves = static_cast<size_t>(context_tokens) * memory_head_count_ * layer.head_width;
-            layer.keys.assign(halves, 0);
-            layer.values.assign(halves, 0);
-        }
+        if (keeps_memory) layer.memory.make_room_for(context_tokens, memory_head_count_, layer.head_width);
     }
 
     const uint32_t widest_head_block = head_count_ * full_head_width_;
-    const uint32_t widest = std::max({feed_forward_width_, widest_head_block,
-                                      static_cast<uint32_t>(layer_input_projection_->rows())});
-    stream_.assign(width_, 0);
-    normalized_.assign(width_, 0);
-    after_attention_.assign(width_, 0);
-    projected_.assign(width_, 0);
-    queries_.assign(widest_head_block, 0);
-    attended_.assign(widest_head_block, 0);
-    fresh_keys_.assign(memory_head_count_ * full_head_width_, 0);
-    fresh_values_.assign(memory_head_count_ * full_head_width_, 0);
-    gated_.assign(feed_forward_width_, 0);
-    raised_.assign(feed_forward_width_, 0);
-    layer_inputs_.assign(static_cast<size_t>(layer_count) * layer_input_width_, 0);
-    layer_projection_.assign(layer_input_projection_->rows(), 0);
-    wide_scratch_.assign(widest, 0);
-    scores_.assign(static_cast<size_t>(head_count_) * context_tokens, 0);
-    logits_.assign(vocabulary_size_, 0);
-    full_cosines_.assign(full_head_width_ / 2, 0);
-    full_sines_.assign(full_head_width_ / 2, 0);
-    sliding_cosines_.assign(sliding_head_width_ / 2, 0);
-    sliding_sines_.assign(sliding_head_width_ / 2, 0);
-    quantized_values_.assign(widest, 0);
-    quantized_scales_.assign(widest / kBlockWidth, 0);
-    quantized_offsets_.assign(widest / kBlockWidth, 0);
+    const uint32_t layer_inputs_width = layer_count * layer_input_width_;
+    stream_.make_room_for(width_);
+    normalized_.make_room_for(width_);
+    after_attention_.make_room_for(width_);
+    projected_.make_room_for(width_);
+    stream_pairs_.make_room_for(width_);
+    queries_.make_room_for(widest_head_block);
+    attended_.make_room_for(widest_head_block);
+    fresh_keys_.make_room_for(memory_head_count_ * full_head_width_);
+    fresh_values_.make_room_for(memory_head_count_ * full_head_width_);
+    gated_.make_room_for(feed_forward_width_);
+    raised_.make_room_for(feed_forward_width_);
+    layer_gate_.make_room_for(layer_input_width_);
+    layer_inputs_.make_room_for(layer_inputs_width);
+    layer_projection_.make_room_for(layer_inputs_width);
+    scores_.make_room_for(head_count_ * tiles_covering(context_tokens, kHeadScoresAlignment) * kHeadScoresAlignment);
+    for (TokenPair& pair : pairs_) pair.make_room_for(std::max(feed_forward_width_, widest_head_block));
     return true;
 }
 
-void Gemma4::multiply(const Tensor& weights, const float* input, float* output, WorkerPool& pool) {
-    const uint32_t columns = static_cast<uint32_t>(weights.columns());
-    const uint32_t rows = static_cast<uint32_t>(weights.rows());
-    const uint32_t tile_rows = rows_per_tile(weights, tile_bytes_);
-    const uint32_t tile_count = (rows + tile_rows - 1) / tile_rows;
+template <typename Body>
+void Gemma4::for_each_pair(WorkerPool& pool, Body&& body) {
+    pool.for_each_tile((token_count_ + 1) / 2, [&](uint32_t pair) {
+        body(pair, pair * 2, std::min(token_count_, pair * 2 + 2));
+    });
+}
 
-    if (weights.type == TensorType::BF16) {
-        round_to_bf16(input, columns, wide_scratch_.data());
-        pool.for_each_tile(tile_count, [&](uint32_t tile) {
-            const uint32_t first = tile * tile_rows;
-            multiply_bf16_rows(weights.data, columns, wide_scratch_.data(), output, first,
-                               std::min(rows, first + tile_rows));
-        });
-        return;
-    }
+void Gemma4::quantize(const PerToken<float>& input, uint32_t pair, uint32_t columns) {
+    const uint32_t first = pair * 2;
+    const uint32_t second = std::min(token_count_ - 1, first + 1);
+    quantize_pair_to_int8_blocks(input.of(first), input.of(second), 0, columns / kBlockWidth, pairs_[pair]);
+}
 
-    if (input) {
-        quantize_to_int8_blocks(input, columns, quantized_values_.data(), quantized_scales_.data(),
-                                quantized_offsets_.data());
+void Gemma4::multiply(std::initializer_list<Product> products, WorkerPool& pool) {
+    uint32_t tile_count = 0;
+    for (const Product& product : products) {
+        tile_count += tiles_covering(product.weights->rows(), rows_per_tile(*product.weights, tile_bytes_));
     }
-    const QuantizedVector quantized{quantized_values_.data(), quantized_scales_.data(), quantized_offsets_.data()};
-    const bool four_bit = weights.type == TensorType::Q4_0;
     pool.for_each_tile(tile_count, [&](uint32_t tile) {
-        const uint32_t first = tile * tile_rows;
-        const uint32_t last = std::min(rows, first + tile_rows);
-        if (four_bit) {
-            multiply_q4_rows(weights.data, columns, quantized, output, first, last);
-        } else {
-            multiply_q8_rows(weights.data, columns, quantized, output, first, last);
+        for (const Product& product : products) {
+            const uint32_t rows = static_cast<uint32_t>(product.weights->rows());
+            const uint32_t tile_rows = rows_per_tile(*product.weights, tile_bytes_);
+            const uint32_t tiles = tiles_covering(rows, tile_rows);
+            if (tile >= tiles) {
+                tile -= tiles;
+                continue;
+            }
+            const uint32_t first = tile * tile_rows;
+            multiply_q4_rows(product.weights->data, static_cast<uint32_t>(product.weights->columns()), pairs_.data(),
+                             token_count_, product.output->of(0), product.output->width(), first,
+                             std::min(rows, first + tile_rows));
+            return;
         }
     });
 }
 
-void Gemma4::fill_rotation_tables() {
-    const float position = static_cast<float>(position_);
-    const auto fill = [&](std::vector<float>& cosines, std::vector<float>& sines, float base, const float* factors) {
-        const uint32_t pair_count = static_cast<uint32_t>(cosines.size());
-        const float step = std::pow(base, -1.0f / static_cast<float>(pair_count));
-        float angle = position;
-        for (uint32_t pair = 0; pair < pair_count; ++pair) {
-            const float scaled = factors ? angle / factors[pair] : angle;
-            cosines[pair] = std::cos(scaled);
-            sines[pair] = std::sin(scaled);
-            angle *= step;
-        }
-    };
-    fill(full_cosines_, full_sines_, full_frequency_base_, rotation_factors_->floats());
-    fill(sliding_cosines_, sliding_sines_, sliding_frequency_base_, nullptr);
-}
-
-void Gemma4::prepare_layer_inputs(uint32_t token, WorkerPool& pool) {
-    const uint32_t total = static_cast<uint32_t>(layer_token_embedding_->columns());
-    const size_t row_bytes = layer_token_embedding_->bytes / layer_token_embedding_->rows();
-    const float token_scale = std::sqrt(static_cast<float>(layer_input_width_)) / std::sqrt(2.0f);
-    expand_q4_row(layer_token_embedding_->data + token * row_bytes, total, token_scale, layer_inputs_.data());
-
-    std::vector<float>& projection = layer_projection_;
-    multiply(*layer_input_projection_, stream_.data(), projection.data(), pool);
-
-    const float projection_epsilon = epsilon_ * static_cast<float>(width_);
-    const float* norm_weight = layer_input_norm_->floats();
-    float normalized_slice[1024];
-    for (uint32_t offset = 0; offset < total; offset += layer_input_width_) {
-        rms_normalize(projection.data() + offset, norm_weight, layer_input_width_, projection_epsilon,
-                      normalized_slice);
-        for (uint32_t index = 0; index < layer_input_width_; ++index) {
-            layer_inputs_[offset + index] += normalized_slice[index] * 0.70710678f;
-        }
+void Gemma4::fill_rotation(bool sliding, uint32_t position, RotationTable& table) const {
+    if (sliding) {
+        table.fill(position, sliding_head_width_, sliding_frequency_base_, nullptr);
+    } else {
+        table.fill(position, full_head_width_, full_frequency_base_, rotation_factors_->floats());
     }
 }
 
-void Gemma4::attend(Layer& layer, WorkerPool& pool) {
-    const Layer& memory = layers_[layer.memory_layer];
+void Gemma4::embed(uint32_t token, float* output) const {
+    expand_embedding_row(*token_embedding_, token, std::sqrt(static_cast<float>(width_)), output);
+}
+
+void Gemma4::prepare_layer_inputs(const uint32_t* tokens, WorkerPool& pool) {
+    const uint32_t total = layer_inputs_.width();
+    const float token_scale = std::sqrt(static_cast<float>(layer_input_width_)) / std::sqrt(2.0f);
+    pool.for_each_tile(token_count_, [&](uint32_t token) {
+        embed(tokens[token], stream_.of(token));
+        expand_embedding_row(*layer_token_embedding_, tokens[token], token_scale, layer_inputs_.of(token));
+        fill_rotation(true, position_ + token, sliding_rotations_[token]);
+        fill_rotation(false, position_ + token, full_rotations_[token]);
+    });
+
+    for_each_pair(pool, [&](uint32_t, uint32_t first, uint32_t last) {
+        interleave_pair_as_bf16(stream_.of(first), stream_.of(last - 1), width_, stream_pairs_.of(first));
+    });
+
+    const uint32_t tile_rows = rows_per_tile(layer_input_projection_, tile_bytes_);
+    pool.for_each_tile(tiles_covering(total, tile_rows), [&](uint32_t tile) {
+        const uint32_t last_row = std::min(total, (tile + 1) * tile_rows);
+        for (uint32_t token = 0; token < token_count_; token += 2) {
+            multiply_bf16_rows_by_pair(layer_input_projection_.data, width_, stream_pairs_.of(token),
+                                       std::min(2u, token_count_ - token), layer_projection_.of(token), total,
+                                       tile * tile_rows, last_row);
+        }
+    });
+
+    const float projection_epsilon = epsilon_ * static_cast<float>(width_);
+    pool.for_each_tile(token_count_, [&](uint32_t token) {
+        float* projection = layer_projection_.of(token);
+        float* inputs = layer_inputs_.of(token);
+        for (uint32_t offset = 0; offset < total; offset += layer_input_width_) {
+            float* slice = projection + offset;
+            rms_normalize(slice, layer_input_norm_->floats(), layer_input_width_, projection_epsilon, slice);
+            scale_in_place(slice, 0.70710678f, layer_input_width_);
+            add_in_place(inputs + offset, slice, layer_input_width_);
+        }
+    });
+}
+
+void Gemma4::rotate_and_store(Layer& layer, uint32_t token) {
     const uint32_t head_width = layer.head_width;
+    const RotationTable& rotation = (layer.sliding ? sliding_rotations_ : full_rotations_)[token];
+    for (uint32_t head = 0; head < head_count_; ++head) {
+        float* query = queries_.of(token) + static_cast<size_t>(head) * head_width;
+        rms_normalize(query, layer.query_norm->floats(), head_width, epsilon_, query);
+        rotate_pairs(query, head_width, rotation.cosines.data(), rotation.sines.data());
+    }
+    if (!layer.key) return;
+    for (uint32_t head = 0; head < memory_head_count_; ++head) {
+        float* key = fresh_keys_.of(token) + static_cast<size_t>(head) * head_width;
+        float* value = fresh_values_.of(token) + static_cast<size_t>(head) * head_width;
+        rms_normalize(key, layer.key_norm->floats(), head_width, epsilon_, key);
+        rotate_pairs(key, head_width, rotation.cosines.data(), rotation.sines.data());
+        rms_normalize(value, nullptr, head_width, epsilon_, value);
+        const size_t slot = layer.memory.slot(position_ + token, head);
+        to_half(key, head_width, layer.memory.keys.data() + slot);
+        to_half(value, head_width, layer.memory.values.data() + slot);
+    }
+}
+
+void Gemma4::attend(const Layer& layer, WorkerPool& pool) {
+    const AttentionMemory& memory = layers_[layer.memory_layer].memory;
     const uint32_t queries_per_memory_head = head_count_ / memory_head_count_;
-    const uint32_t first_visible = layer.sliding && position_ + 1 > window_ ? position_ + 1 - window_ : 0;
-    const uint32_t visible = position_ - first_visible + 1;
-    const size_t token_stride = static_cast<size_t>(memory_head_count_) * head_width;
-
-    pool.for_each_tile(head_count_, [&](uint32_t head) {
-        const float* query = queries_.data() + static_cast<size_t>(head) * head_width;
-        const size_t head_offset = static_cast<size_t>(head / queries_per_memory_head) * head_width;
-        float* scores = scores_.data() + static_cast<size_t>(head) * context_tokens_;
-
-        float highest = -INFINITY;
-        for (uint32_t step = 0; step < visible; ++step) {
-            const uint16_t* key = memory.keys.data() + (first_visible + step) * token_stride + head_offset;
-            scores[step] = dot_with_half(query, key, head_width);
-            highest = std::max(highest, scores[step]);
+    const uint32_t scores_per_head = scores_.width() / head_count_;
+    const uint32_t groups = tiles_covering(token_count_, kTokensAttendingTogether);
+    pool.for_each_tile(groups * head_count_, [&](uint32_t tile) {
+        const uint32_t head = tile / groups;
+        const uint32_t first_token = tile % groups * kTokensAttendingTogether;
+        const uint32_t query_count = std::min(kTokensAttendingTogether, token_count_ - first_token);
+        const size_t offset = static_cast<size_t>(head) * layer.head_width;
+        HeadQuery queries[kTokensAttendingTogether];
+        for (uint32_t index = 0; index < query_count; ++index) {
+            const uint32_t token = first_token + index;
+            const uint32_t seen = position_ + token + 1;
+            const uint32_t first_visible = layer.sliding && seen > window_ ? seen - window_ : 0;
+            queries[index] = {queries_.of(token) + offset, first_visible, seen - first_visible,
+                              scores_.of(token) + head * scores_per_head, attended_.of(token) + offset};
         }
-        float total = 0;
-        for (uint32_t step = 0; step < visible; ++step) {
-            scores[step] = std::exp(scores[step] - highest);
-            total += scores[step];
-        }
-
-        float* output = attended_.data() + static_cast<size_t>(head) * head_width;
-        std::fill(output, output + head_width, 0.0f);
-        for (uint32_t step = 0; step < visible; ++step) {
-            const uint16_t* value = memory.values.data() + (first_visible + step) * token_stride + head_offset;
-            add_scaled_half(output, value, scores[step] / total, head_width);
-        }
+        attend_with_one_head(memory, head / queries_per_memory_head, queries, query_count);
     });
 }
 
@@ -243,146 +295,163 @@ void Gemma4::charge_time_since_last_charge_to(Phase phase) {
     last_charge_ = now;
 }
 
-const float* Gemma4::logits_after(uint32_t token, WorkerPool& pool) {
-    run_layers(token, static_cast<uint32_t>(layers_.size()), pool);
-    rms_normalize(stream_.data(), output_norm_->floats(), width_, epsilon_, normalized_.data());
-    if (output_candidates_ > 0) {
-        score_shortlisted_rows(pool);
-    } else {
-        multiply(*token_embedding_, normalized_.data(), logits_.data(), pool);
+void Gemma4::remember(const uint32_t* tokens, uint32_t token_count, WorkerPool& pool) {
+    run_layers(tokens, token_count, layers_with_memory_, pool);
+    position_ += token_count;
+}
+
+void Gemma4::read(const uint32_t* tokens, uint32_t token_count, WorkerPool& pool) {
+    run_layers(tokens, token_count, static_cast<uint32_t>(layers_.size()), pool);
+    pool.for_each_tile(token_count, [&](uint32_t token) {
+        rms_normalize(stream_.of(token), output_norm_->floats(), width_, epsilon_, normalized_.of(token));
+    });
+    for_each_pair(pool, [&](uint32_t pair, uint32_t, uint32_t) { quantize(normalized_, pair, width_); });
+    charge_time_since_last_charge_to(Phase::Output);
+    chosen_count_ = 0;
+    position_ += token_count;
+}
+
+const NextToken& Gemma4::next_after(uint32_t index, WorkerPool& pool) {
+    last_charge_ = std::chrono::steady_clock::now();
+    while (chosen_count_ <= index) {
+        const uint32_t last = std::min(token_count_, chosen_count_ + kTokensChosenTogether);
+        choose_next_tokens(chosen_count_, last, pool);
+        chosen_count_ = last;
     }
     charge_time_since_last_charge_to(Phase::Output);
-    ++position_;
-    return logits_.data();
+    return next_[index];
 }
 
 void Gemma4::shortlist_output_rows(uint32_t candidates, WorkerPool& pool) {
-    if (!output_shortlist_built_) output_shortlist_.build(*token_embedding_, pool);
-    output_shortlist_built_ = true;
+    output_shortlist_.build(*token_embedding_, pool);
     output_candidates_ = std::min(candidates, vocabulary_size_);
     const uint64_t row_bytes = token_embedding_->bytes / token_embedding_->rows();
-    weight_bytes_read_per_token_ += output_shortlist_.bytes_read_per_token() + output_candidates_ * row_bytes;
-    weight_bytes_read_per_token_ -= token_embedding_->bytes;
+    weight_bytes_read_per_pass_ += output_shortlist_.bytes_read_per_token() + output_candidates_ * row_bytes;
+    weight_bytes_read_per_pass_ -= token_embedding_->bytes;
 }
 
-uint32_t Gemma4::rank_in_output_shortlist(uint32_t token, WorkerPool& pool) {
-    if (!output_shortlist_built_) output_shortlist_.build(*token_embedding_, pool);
-    output_shortlist_built_ = true;
-    output_shortlist_.likeliest_rows(normalized_.data(), 1, pool);
-    return output_shortlist_.rank_of(token);
-}
+void Gemma4::choose_next_tokens(uint32_t first_token, uint32_t last_token, WorkerPool& pool) {
+    if (output_candidates_ > 0) output_shortlist_.estimate(normalized_, first_token, last_token, output_candidates_, pool);
 
-void Gemma4::score_shortlisted_rows(WorkerPool& pool) {
-    const std::vector<uint32_t>& candidates =
-        output_shortlist_.likeliest_rows(normalized_.data(), output_candidates_, pool);
-    std::fill(logits_.begin(), logits_.end(), -INFINITY);
-    quantize_to_int8_blocks(normalized_.data(), width_, quantized_values_.data(), quantized_scales_.data(),
-                            quantized_offsets_.data());
-    const QuantizedVector quantized{quantized_values_.data(), quantized_scales_.data(), quantized_offsets_.data()};
-    const uint32_t candidate_count = static_cast<uint32_t>(candidates.size());
-    const uint32_t tile_count = (candidate_count + kCandidatesPerTile - 1) / kCandidatesPerTile;
+    const uint32_t tile_count = tiles_covering(vocabulary_size_, kOutputRowsPerTile);
+    const NextToken nothing{0, -INFINITY, -INFINITY};
+    std::vector<NextToken> best_in_tile(static_cast<size_t>(tile_count) * token_count_, nothing);
     pool.for_each_tile(tile_count, [&](uint32_t tile) {
-        const uint32_t last = std::min(candidate_count, (tile + 1) * kCandidatesPerTile);
-        for (uint32_t index = tile * kCandidatesPerTile; index < last; ++index) {
-            const uint32_t row = candidates[index];
-            multiply_q8_rows(token_embedding_->data, width_, quantized, logits_.data(), row, row + 1);
-        }
-    });
-}
-
-void Gemma4::remember(uint32_t token, WorkerPool& pool) {
-    run_layers(token, layers_with_memory_, pool);
-    ++position_;
-}
-
-void Gemma4::run_layers(uint32_t token, uint32_t layer_count, WorkerPool& pool) {
-    last_charge_ = std::chrono::steady_clock::now();
-    const size_t embedding_row_bytes = token_embedding_->bytes / token_embedding_->rows();
-    expand_q8_row(token_embedding_->data + token * embedding_row_bytes, width_, std::sqrt(static_cast<float>(width_)),
-                  stream_.data());
-    prepare_layer_inputs(token, pool);
-    fill_rotation_tables();
-    charge_time_since_last_charge_to(Phase::LayerInputs);
-
-    for (uint32_t index = 0; index < layer_count; ++index) {
-        Layer& layer = layers_[index];
-        const uint32_t head_width = layer.head_width;
-        const float* cosines = layer.sliding ? sliding_cosines_.data() : full_cosines_.data();
-        const float* sines = layer.sliding ? sliding_sines_.data() : full_sines_.data();
-
-        rms_normalize(stream_.data(), layer.attention_norm->floats(), width_, epsilon_, normalized_.data());
-        multiply(*layer.query, normalized_.data(), queries_.data(), pool);
-        for (uint32_t head = 0; head < head_count_; ++head) {
-            float* query = queries_.data() + static_cast<size_t>(head) * head_width;
-            rms_normalize(query, layer.query_norm->floats(), head_width, epsilon_, query);
-            rotate_pairs(query, head_width, cosines, sines);
-        }
-
-        if (layer.key) {
-            multiply(*layer.key, nullptr, fresh_keys_.data(), pool);
-            multiply(*layer.value, nullptr, fresh_values_.data(), pool);
-            const size_t token_stride = static_cast<size_t>(memory_head_count_) * head_width;
-            for (uint32_t head = 0; head < memory_head_count_; ++head) {
-                float* key = fresh_keys_.data() + static_cast<size_t>(head) * head_width;
-                float* value = fresh_values_.data() + static_cast<size_t>(head) * head_width;
-                rms_normalize(key, layer.key_norm->floats(), head_width, epsilon_, key);
-                rotate_pairs(key, head_width, cosines, sines);
-                rms_normalize(value, nullptr, head_width, epsilon_, value);
-                const size_t slot = position_ * token_stride + static_cast<size_t>(head) * head_width;
-                to_half(key, head_width, layer.keys.data() + slot);
-                to_half(value, head_width, layer.values.data() + slot);
+        const uint32_t last = std::min(vocabulary_size_, (tile + 1) * kOutputRowsPerTile);
+        for (uint32_t first = tile * kOutputRowsPerTile; first < last; first += kOutputRowsReadTogether) {
+            for (uint32_t token = first_token; token < last_token; ++token) {
+                NextToken& best = best_in_tile[static_cast<size_t>(tile) * token_count_ + token];
+                for (uint32_t row = first; row < std::min(last, first + kOutputRowsReadTogether); ++row) {
+                    if (output_candidates_ > 0 && !output_shortlist_.is_likely(token, row)) continue;
+                    keep_better(best, row, dot_with_embedding_row(*token_embedding_, row, pairs_[token / 2], token % 2));
+                }
             }
         }
-
-        charge_time_since_last_charge_to(Phase::AttentionWeights);
-        attend(layer, pool);
-        charge_time_since_last_charge_to(Phase::Attention);
-        multiply(*layer.attention_output, attended_.data(), projected_.data(), pool);
-        rms_normalize(projected_.data(), layer.post_attention_norm->floats(), width_, epsilon_,
-                      after_attention_.data());
-        add_in_place(after_attention_.data(), stream_.data(), width_);
-        charge_time_since_last_charge_to(Phase::AttentionWeights);
-
-        rms_normalize(after_attention_.data(), layer.feed_forward_norm->floats(), width_, epsilon_,
-                      normalized_.data());
-        multiply(*layer.gate, normalized_.data(), gated_.data(), pool);
-        multiply(*layer.up, nullptr, raised_.data(), pool);
-        gelu_in_place(gated_.data(), feed_forward_width_);
-        multiply_in_place(gated_.data(), raised_.data(), feed_forward_width_);
-        multiply(*layer.down, gated_.data(), projected_.data(), pool);
-        rms_normalize(projected_.data(), layer.post_feed_forward_norm->floats(), width_, epsilon_, stream_.data());
-        add_in_place(stream_.data(), after_attention_.data(), width_);
-        charge_time_since_last_charge_to(Phase::FeedForward);
-
-        float* layer_gate = gated_.data();
-        multiply(*layer.embedding_gate, stream_.data(), layer_gate, pool);
-        gelu_in_place(layer_gate, layer_input_width_);
-        multiply_in_place(layer_gate, layer_inputs_.data() + static_cast<size_t>(index) * layer_input_width_,
-                          layer_input_width_);
-        multiply(*layer.embedding_projection, layer_gate, projected_.data(), pool);
-        rms_normalize(projected_.data(), layer.post_embedding_norm->floats(), width_, epsilon_, projected_.data());
-        add_in_place(stream_.data(), projected_.data(), width_);
-        scale_in_place(stream_.data(), layer.output_scale, width_);
-        charge_time_since_last_charge_to(Phase::LayerEmbedding);
-    }
-}
-
-uint32_t Gemma4::most_likely_token() const {
-    return static_cast<uint32_t>(std::max_element(logits_.begin(), logits_.end()) - logits_.begin());
-}
-
-float Gemma4::lead_of_most_likely_token() const {
-    float best = -INFINITY;
-    float runner_up = -INFINITY;
-    for (float logit : logits_) {
-        if (logit > best) {
-            runner_up = best;
-            best = logit;
-        } else if (logit > runner_up) {
-            runner_up = logit;
+    });
+    for (uint32_t token = first_token; token < last_token; ++token) {
+        next_[token] = nothing;
+        for (uint32_t tile = 0; tile < tile_count; ++tile) {
+            const NextToken& candidate = best_in_tile[static_cast<size_t>(tile) * token_count_ + token];
+            keep_better(next_[token], candidate.token, candidate.logit);
+            next_[token].runner_up_logit = std::max(next_[token].runner_up_logit, candidate.runner_up_logit);
         }
     }
-    return best - runner_up;
+}
+
+void Gemma4::run_attention(Layer& layer, WorkerPool& pool) {
+    for_each_pair(pool, [&](uint32_t pair, uint32_t first, uint32_t last) {
+        for (uint32_t token = first; token < last; ++token) {
+            rms_normalize(stream_.of(token), layer.attention_norm->floats(), width_, epsilon_, normalized_.of(token));
+        }
+        quantize(normalized_, pair, width_);
+    });
+    if (layer.key) {
+        multiply({{layer.query, &queries_}, {layer.key, &fresh_keys_}, {layer.value, &fresh_values_}}, pool);
+    } else {
+        multiply({{layer.query, &queries_}}, pool);
+    }
+    pool.for_each_tile(token_count_, [&](uint32_t token) { rotate_and_store(layer, token); });
+    charge_time_since_last_charge_to(Phase::AttentionWeights);
+
+    attend(layer, pool);
+    charge_time_since_last_charge_to(Phase::Attention);
+
+    for_each_pair(pool, [&](uint32_t pair, uint32_t, uint32_t) {
+        quantize(attended_, pair, head_count_ * layer.head_width);
+    });
+    multiply({{layer.attention_output, &projected_}}, pool);
+}
+
+void Gemma4::run_feed_forward(const Layer& layer, WorkerPool& pool) {
+    for_each_pair(pool, [&](uint32_t pair, uint32_t first, uint32_t last) {
+        for (uint32_t token = first; token < last; ++token) {
+            float* sum = after_attention_.of(token);
+            rms_normalize(projected_.of(token), layer.post_attention_norm->floats(), width_, epsilon_, sum);
+            add_in_place(sum, stream_.of(token), width_);
+            rms_normalize(sum, layer.feed_forward_norm->floats(), width_, epsilon_, normalized_.of(token));
+        }
+        quantize(normalized_, pair, width_);
+    });
+    charge_time_since_last_charge_to(Phase::AttentionWeights);
+    multiply({{layer.gate, &gated_}, {layer.up, &raised_}}, pool);
+
+    const uint32_t block_count = feed_forward_width_ / kBlockWidth;
+    const uint32_t tiles_per_pair = tiles_covering(block_count, kFeedForwardBlocksPerTile);
+    pool.for_each_tile((token_count_ + 1) / 2 * tiles_per_pair, [&](uint32_t tile) {
+        const uint32_t pair = tile / tiles_per_pair;
+        const uint32_t first_block = tile % tiles_per_pair * kFeedForwardBlocksPerTile;
+        const uint32_t last_block = std::min(block_count, first_block + kFeedForwardBlocksPerTile);
+        const uint32_t offset = first_block * kBlockWidth;
+        const uint32_t second = std::min(token_count_ - 1, pair * 2 + 1);
+        for (uint32_t token = pair * 2; token <= second; ++token) {
+            float* gated = gated_.of(token) + offset;
+            gelu_then_multiply(gated, raised_.of(token) + offset, (last_block - first_block) * kBlockWidth, gated);
+        }
+        quantize_pair_to_int8_blocks(gated_.of(pair * 2), gated_.of(second), first_block, last_block, pairs_[pair]);
+    });
+    multiply({{layer.down, &projected_}}, pool);
+}
+
+void Gemma4::run_layer_embedding(const Layer& layer, uint32_t index, WorkerPool& pool) {
+    for_each_pair(pool, [&](uint32_t pair, uint32_t first, uint32_t last) {
+        for (uint32_t token = first; token < last; ++token) {
+            float* stream = stream_.of(token);
+            rms_normalize(projected_.of(token), layer.post_feed_forward_norm->floats(), width_, epsilon_, stream);
+            add_in_place(stream, after_attention_.of(token), width_);
+        }
+        quantize(stream_, pair, width_);
+    });
+    charge_time_since_last_charge_to(Phase::FeedForward);
+    multiply({{layer.embedding_gate, &layer_gate_}}, pool);
+
+    for_each_pair(pool, [&](uint32_t pair, uint32_t first, uint32_t last) {
+        for (uint32_t token = first; token < last; ++token) {
+            gelu_then_multiply(layer_gate_.of(token), layer_inputs_.of(token) + index * layer_input_width_,
+                               layer_input_width_, layer_gate_.of(token));
+        }
+        quantize(layer_gate_, pair, layer_input_width_);
+    });
+    multiply({{layer.embedding_projection, &projected_}}, pool);
+
+    pool.for_each_tile(token_count_, [&](uint32_t token) {
+        float* projected = projected_.of(token);
+        rms_normalize(projected, layer.post_embedding_norm->floats(), width_, epsilon_, projected);
+        add_in_place(stream_.of(token), projected, width_);
+        scale_in_place(stream_.of(token), layer.output_scale, width_);
+    });
+    charge_time_since_last_charge_to(Phase::LayerEmbedding);
+}
+
+void Gemma4::run_layers(const uint32_t* tokens, uint32_t token_count, uint32_t layer_count, WorkerPool& pool) {
+    last_charge_ = std::chrono::steady_clock::now();
+    token_count_ = token_count;
+    prepare_layer_inputs(tokens, pool);
+    charge_time_since_last_charge_to(Phase::LayerInputs);
+    for (uint32_t index = 0; index < layer_count; ++index) {
+        run_attention(layers_[index], pool);
+        run_feed_forward(layers_[index], pool);
+        run_layer_embedding(layers_[index], index, pool);
+    }
 }
 
 }

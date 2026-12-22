@@ -9,24 +9,20 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
-add_compile_options(-O3 -fno-exceptions -fno-rtti -Wall -Wextra)
-if(ANDROID)
-    add_compile_options(-march=armv8.2-a+dotprod+fp16+i8mm)
-    add_link_options(-static-libstdc++)
+if(NOT ANDROID)
+    message(FATAL_ERROR "Kernels need i8mm and bf16; build with the Android toolchain")
 endif()
 
-add_executable(g4_run src/g4_run.cpp src/gemma4.cpp src/gguf_file.cpp src/kernels.cpp
+add_compile_options(-O3 -fno-exceptions -fno-rtti -Wall -Wextra
+                    -march=armv8.2-a+dotprod+fp16+fp16fml+i8mm+bf16)
+add_link_options(-static-libstdc++)
+
+add_executable(g4_run src/g4_run.cpp src/attention.cpp src/drafter.cpp src/embedding_rows.cpp src/gemma4.cpp src/gguf_file.cpp src/kernels.cpp
                src/output_shortlist.cpp)
-if(NOT ANDROID)
-    find_package(Threads REQUIRED)
-    target_link_libraries(g4_run PRIVATE Threads::Threads)
-endif()
 
 add_executable(kernel_speed bench/kernel_speed.cpp src/kernels.cpp)
 
-if(ANDROID)
-    add_executable(memory_bandwidth bench/memory_bandwidth.cpp)
-endif()
+add_executable(memory_bandwidth bench/memory_bandwidth.cpp)
 
 set(LITERT_LM_LIBRARY "" CACHE FILEPATH "libLiteRtLm.so pulled from the device")
 if(LITERT_LM_LIBRARY)

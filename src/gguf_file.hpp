@@ -8,7 +8,7 @@
 
 namespace g4 {
 
-enum class TensorType : uint32_t { F32 = 0, F16 = 1, Q4_0 = 2, Q8_0 = 8, BF16 = 30 };
+enum class TensorType : uint32_t { F32 = 0, F16 = 1, Q4_0 = 2, Q8_0 = 8, Q6_K = 14, I32 = 26, BF16 = 30 };
 
 struct Tensor {
     TensorType type = TensorType::F32;

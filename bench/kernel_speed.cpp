@@ -13,8 +13,12 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-constexpr uint32_t kColumns = 2560;
+#ifndef KERNEL_COLUMNS
+#define KERNEL_COLUMNS 2560
+#endif
+constexpr uint32_t kColumns = KERNEL_COLUMNS;
 constexpr size_t kRowBytes = kColumns / g4::kBlockWidth * g4::kQ4BlockBytes;
+constexpr uint32_t kRowsPerTile = 64 * 1024 / (kColumns / g4::kBlockWidth * g4::kQ4BlockBytes) / 2 * 2;
 constexpr size_t kInCacheBytes = 256 * 1024;
 
 struct Measurement {
@@ -23,15 +27,18 @@ struct Measurement {
 };
 
 Measurement multiply_for(double seconds, int core, const uint8_t* weights, uint32_t rows,
-                         g4::QuantizedVector input) {
+                         const g4::TokenPair* pairs, uint32_t token_count) {
     g4::pin_this_thread_to(core);
-    std::vector<float> output(rows);
+    std::vector<float> output(static_cast<size_t>(rows) * token_count);
     uint64_t passes = 0;
     float checksum = 0;
     const auto started = Clock::now();
     double elapsed = 0;
     while (elapsed < seconds) {
-        g4::multiply_q4_rows(weights, kColumns, input, output.data(), 0, rows);
+        for (uint32_t first = 0; first < rows; first += kRowsPerTile) {
+            g4::multiply_q4_rows(weights, kColumns, pairs, token_count, output.data(), rows, first,
+                                 std::min(rows, first + kRowsPerTile));
+        }
         checksum += output[passes % rows];
         ++passes;
         elapsed = std::chrono::duration<double>(Clock::now() - started).count();
@@ -39,7 +46,13 @@ Measurement multiply_for(double seconds, int core, const uint8_t* weights, uint3
     return {static_cast<double>(passes) * rows * kRowBytes / elapsed / 1e9, checksum};
 }
 
-double largest_error_against_plain_arithmetic(g4::QuantizedVector input) {
+struct QuantizedVector {
+    const int8_t* values;
+    const float* block_scales;
+    const int32_t* block_offsets;
+};
+
+double largest_error_against_plain_arithmetic(QuantizedVector input, const g4::TokenPair* pairs) {
     constexpr uint32_t kRows = 64;
     const uint32_t block_count = kColumns / g4::kBlockWidth;
     std::vector<uint8_t> weights(kRows * kRowBytes);
@@ -53,7 +66,7 @@ double largest_error_against_plain_arithmetic(g4::QuantizedVector input) {
         std::memcpy(weights.data() + block * g4::kQ4BlockBytes, &scale, sizeof(scale));
     }
     std::vector<float> output(kRows);
-    g4::multiply_q4_rows(weights.data(), kColumns, input, output.data(), 0, kRows);
+    g4::multiply_q4_rows(weights.data(), kColumns, pairs, 1, output.data(), kRows, 0, kRows);
 
     double largest_error = 0;
     for (uint32_t row = 0; row < kRows; ++row) {
@@ -80,9 +93,9 @@ double largest_error_against_plain_arithmetic(g4::QuantizedVector input) {
 }
 
 void report(const char* name, const std::vector<int>& cores, size_t megabytes_per_thread, double seconds,
-            g4::QuantizedVector input) {
+            const g4::TokenPair* pairs, uint32_t token_count) {
     const size_t bytes_per_thread = megabytes_per_thread ? megabytes_per_thread * 1024 * 1024 : kInCacheBytes;
-    const uint32_t rows = static_cast<uint32_t>(bytes_per_thread / kRowBytes);
+    const uint32_t rows = static_cast<uint32_t>(bytes_per_thread / kRowBytes) / 2 * 2;
     std::vector<std::vector<uint8_t>> weights(cores.size());
     for (auto& buffer : weights) {
         buffer.resize(static_cast<size_t>(rows) * kRowBytes);
@@ -100,7 +113,7 @@ void report(const char* name, const std::vector<int>& cores, size_t megabytes_pe
     std::vector<std::thread> threads;
     for (size_t index = 0; index < cores.size(); ++index) {
         threads.emplace_back([&, index] {
-            measured[index] = multiply_for(seconds, cores[index], weights[index].data(), rows, input);
+            measured[index] = multiply_for(seconds, cores[index], weights[index].data(), rows, pairs, token_count);
         });
     }
     double total = 0;
@@ -110,8 +123,8 @@ void report(const char* name, const std::vector<int>& cores, size_t megabytes_pe
         total += measured[index].gigabytes_per_second;
         checksum += measured[index].checksum;
     }
-    std::printf("{\"set\":\"%s\",\"threads\":%zu,\"megabytes_per_thread\":%zu,\"q4_gb_per_s\":%.2f,\"checksum\":%.3f}\n",
-                name, cores.size(), megabytes_per_thread, total, checksum);
+    std::printf("{\"set\":\"%s\",\"tokens\":%u,\"threads\":%zu,\"megabytes_per_thread\":%zu,\"q4_gb_per_s\":%.2f,\"checksum\":%.3f}\n",
+                name, token_count, cores.size(), megabytes_per_thread, total, checksum);
 }
 
 }
@@ -124,10 +137,16 @@ int main(int argc, char** argv) {
     std::vector<float> scales(kColumns / g4::kBlockWidth);
     std::vector<int32_t> offsets(kColumns / g4::kBlockWidth);
     g4::quantize_to_int8_blocks(values.data(), kColumns, quantized.data(), scales.data(), offsets.data());
-    const g4::QuantizedVector input{quantized.data(), scales.data(), offsets.data()};
+    const QuantizedVector input{quantized.data(), scales.data(), offsets.data()};
+
+    std::vector<g4::TokenPair> pairs(4);
+    for (auto& pair : pairs) {
+        pair.make_room_for(kColumns);
+        g4::quantize_pair_to_int8_blocks(values.data(), values.data(), 0, kColumns / g4::kBlockWidth, pair);
+    }
 
     std::printf("{\"largest_error_against_plain_arithmetic\":%.3g}\n",
-                largest_error_against_plain_arithmetic(input));
+                largest_error_against_plain_arithmetic(input, pairs.data()));
 
     const auto clusters = g4::clusters_fastest_first();
     if (clusters.size() < 2) return 1;
@@ -136,10 +155,10 @@ int main(int argc, char** argv) {
     std::vector<int> big_and_mid = clusters[0].cores;
     big_and_mid.insert(big_and_mid.end(), clusters[1].cores.begin(), clusters[1].cores.end());
 
-    report("big_in_cache", big, 0, seconds, input);
-    report("mid_single_in_cache", mid, 0, seconds, input);
-    report("big", big, 128, seconds, input);
-    report("mid_single", mid, 128, seconds, input);
-    report("big_mid", big_and_mid, 128, seconds, input);
+    for (uint32_t token_count : {1u, 2u, 4u, 6u, 8u}) {
+        report("big_in_cache", big, 0, seconds, pairs.data(), token_count);
+        report("mid_single_in_cache", mid, 0, seconds, pairs.data(), token_count);
+        report("big_mid", big_and_mid, 64, seconds, pairs.data(), token_count);
+    }
     return 0;
 }

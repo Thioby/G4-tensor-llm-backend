@@ -77,10 +77,12 @@ private:
 
 uint64_t bytes_for(TensorType type, uint64_t elements) {
     switch (type) {
-        case TensorType::F32: return elements * 4;
+        case TensorType::F32:
+        case TensorType::I32: return elements * 4;
         case TensorType::F16:
         case TensorType::BF16: return elements * 2;
         case TensorType::Q4_0: return elements / 32 * 18;
+        case TensorType::Q6_K: return elements / 256 * 210;
         case TensorType::Q8_0: return elements / 32 * 34;
     }
     return 0;
