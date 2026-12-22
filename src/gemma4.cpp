@@ -4,8 +4,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
 
 namespace g4 {
 
@@ -33,11 +31,6 @@ void keep_better(NextToken& best, uint32_t token, float logit) {
     } else {
         best.runner_up_logit = std::max(best.runner_up_logit, logit);
     }
-}
-
-void stop_because_gpu_failed() {
-    std::fprintf(stderr, "GPU stopped responding\n");
-    std::abort();
 }
 
 }
@@ -516,11 +509,11 @@ void Gemma4::start_layers_on_gpu(uint32_t layer_count, WorkerPool& pool) {
         gpu_layers_->set_rotation(false, token, full_rotations_[token]);
     });
     charge_time_since_last_charge_to(Phase::LayerInputs);
-    if (!gpu_layers_->start(position_, token_count_, layer_count)) stop_because_gpu_failed();
+    if (!gpu_layers_->start(position_, token_count_, layer_count)) has_failed_ = true;
 }
 
 void Gemma4::finish_layers_on_gpu(uint32_t position, uint32_t token_count, WorkerPool& pool) {
-    if (!gpu_layers_->wait_until_finished(pool)) stop_because_gpu_failed();
+    if (!gpu_layers_->wait_until_finished(pool)) has_failed_ = true;
     for (Phase phase : {Phase::AttentionWeights, Phase::Attention, Phase::FeedForward, Phase::LayerEmbedding}) {
         phase_seconds_[static_cast<size_t>(phase)] += gpu_layers_->seconds_in(phase);
     }

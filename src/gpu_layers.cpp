@@ -29,6 +29,7 @@ constexpr uint32_t kRelaxesBetweenChecks = 2000;
 constexpr uint32_t kSparePositions = 32;
 constexpr uint32_t kFewestTokensWorth64 = 40;
 constexpr uint32_t kFewestTokensWorth32 = 24;
+constexpr uint32_t kLayersReadAhead = 2;
 constexpr uint32_t kMatrixElements = 64;
 
 const uint32_t kMultiply2[] = {
@@ -180,6 +181,17 @@ uint32_t batch_that_fits(uint32_t token_count) {
 
 uint32_t workgroups_for(uint32_t threads) { return (threads + kThreadsPerWorkgroup - 1) / kThreadsPerWorkgroup; }
 
+void read_ahead(const Gemma4Layer& layer) {
+    const uintptr_t page = static_cast<uintptr_t>(sysconf(_SC_PAGESIZE));
+    for (const Tensor* tensor : {layer.query, layer.key, layer.value, layer.attention_output, layer.gate, layer.up,
+                                 layer.down, layer.embedding_gate, layer.embedding_projection}) {
+        if (!tensor) continue;
+        const uintptr_t first = reinterpret_cast<uintptr_t>(tensor->data) / page * page;
+        const uintptr_t last = reinterpret_cast<uintptr_t>(tensor->data) + tensor->bytes;
+        madvise(reinterpret_cast<void*>(first), last - first, MADV_WILLNEED);
+    }
+}
+
 void let_go_of_pages(const Tensor& tensor) {
     const uintptr_t page = static_cast<uintptr_t>(sysconf(_SC_PAGESIZE));
     const uintptr_t first = (reinterpret_cast<uintptr_t>(tensor.data) + page - 1) / page * page;
@@ -319,6 +331,7 @@ bool GpuLayers::load(const Gemma4Shape& shape, const std::vector<Gemma4Layer>& l
     layers_.resize(layers.size());
     for (size_t index = 0; index < layers.size(); ++index) {
         const Gemma4Layer& source = layers[index];
+        if (index + kLayersReadAhead < layers.size()) read_ahead(layers[index + kLayersReadAhead]);
         Layer& layer = layers_[index];
         layer.output_scale = source.output_scale;
         layer.sliding = source.sliding;

@@ -13,11 +13,12 @@ if(NOT ANDROID)
     message(FATAL_ERROR "Kernels need i8mm and bf16; build with the Android toolchain")
 endif()
 
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 add_compile_options(-O3 -fno-exceptions -fno-rtti -Wall -Wextra
                     -march=armv8.2-a+dotprod+fp16+fp16fml+i8mm+bf16)
 add_link_options(-static-libstdc++)
 
-add_library(g4_engine STATIC src/attention.cpp src/chat_format.cpp src/drafter.cpp src/embedding_rows.cpp src/gemma4.cpp
+add_library(g4_engine STATIC src/attention.cpp src/chat_engine.cpp src/chat_format.cpp src/drafter.cpp src/embedding_rows.cpp src/gemma4.cpp
             src/gguf_file.cpp src/gpu.cpp src/gpu_layers.cpp src/kernels.cpp src/output_shortlist.cpp src/sampler.cpp
             src/tokenizer.cpp)
 
@@ -28,6 +29,10 @@ add_executable(g4_chat src/g4_chat.cpp)
 target_link_libraries(g4_chat PRIVATE g4_engine)
 
 set_source_files_properties(src/gpu.cpp PROPERTIES COMPILE_OPTIONS -Wno-missing-field-initializers)
+
+add_library(g4_android SHARED android/g4/src/main/cpp/g4_android.cpp)
+target_include_directories(g4_android PRIVATE src)
+target_link_libraries(g4_android PRIVATE g4_engine)
 
 add_executable(kernel_speed bench/kernel_speed.cpp src/kernels.cpp)
 

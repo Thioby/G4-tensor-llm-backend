@@ -44,6 +44,7 @@ public:
     float draft_chance_worth_reading() const { return gpu_layers_ ? 0.35f : 0.55f; }
     void embed(uint32_t token, float* output) const;
 
+    bool has_failed() const { return has_failed_; }
     uint32_t position() const { return position_; }
     uint32_t width() const { return width_; }
     uint32_t window() const { return window_; }
@@ -140,6 +141,7 @@ private:
     uint32_t kept_candidates_ = 0;
     float logit_cap_ = 0;
     uint32_t chosen_count_ = 0;
+    bool has_failed_ = false;
 
     std::array<double, static_cast<size_t>(Phase::Count)> phase_seconds_{};
     std::chrono::steady_clock::time_point last_charge_;

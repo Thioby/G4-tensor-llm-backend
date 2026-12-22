@@ -203,6 +203,10 @@ int main(int argc, char** argv) {
             for (const g4::DraftedToken& guess : drafted) std::fprintf(stderr, " %.4f", guess.chance_all_accepted);
             std::fprintf(stderr, "\n");
         });
+    if (model.has_failed()) {
+        std::fprintf(stderr, "GPU stopped responding\n");
+        return 1;
+    }
     const double decode_seconds = seconds_since(decode_started);
 
     const double prefill_rate = options.prompt.size() / prefill_seconds;

@@ -1,12 +1,4 @@
-#include "chat_format.hpp"
-#include "cpu_clusters.hpp"
-#include "drafter.hpp"
-#include "gemma4.hpp"
-#include "gguf_file.hpp"
-#include "sampler.hpp"
-#include "text_generator.hpp"
-#include "tokenizer.hpp"
-#include "worker_pool.hpp"
+#include "chat_engine.hpp"
 
 #include <chrono>
 #include <cstdio>
@@ -35,7 +27,6 @@ struct Options {
     uint64_t seed = std::random_device{}();
     bool gpu = true;
     bool show_speed = false;
-    bool show_tokens = false;
 };
 
 Options parse(int argc, char** argv) {
@@ -48,10 +39,6 @@ Options parse(int argc, char** argv) {
         }
         if (flag == "--show-speed") {
             options.show_speed = true;
-            continue;
-        }
-        if (flag == "--show-tokens") {
-            options.show_tokens = true;
             continue;
         }
         const char* value = index + 1 < argc ? argv[++index] : "";
@@ -79,23 +66,17 @@ Options parse(int argc, char** argv) {
     return options;
 }
 
-g4::SamplingSettings sampling_for(const Options& options, const g4::GgufFile& file) {
-    g4::SamplingSettings settings;
-    settings.temperature = options.temperature >= 0 ? options.temperature
-                                                    : static_cast<float>(file.number("general.sampling.temp", 1.0));
-    settings.top_k = options.top_k > 0 ? options.top_k : static_cast<uint32_t>(file.number("general.sampling.top_k", 64));
-    settings.top_p = options.top_p > 0 ? options.top_p : static_cast<float>(file.number("general.sampling.top_p", 0.95));
-    settings.seed = options.seed;
-    return settings;
+g4::SamplingSettings sampling_for(const Options& options, g4::SamplingSettings sampling) {
+    if (options.temperature >= 0) sampling.temperature = options.temperature;
+    if (options.top_k > 0) sampling.top_k = options.top_k;
+    if (options.top_p > 0) sampling.top_p = options.top_p;
+    sampling.seed = options.seed;
+    return sampling;
 }
 
 int fail(const char* what, const std::string& problem) {
     std::fprintf(stderr, "%s: %s\n", what, problem.c_str());
     return 1;
-}
-
-double seconds_between(Clock::time_point start, Clock::time_point end) {
-    return std::chrono::duration<double>(end - start).count();
 }
 
 bool next_question(const Options& options, size_t asked, std::string& question) {
@@ -113,75 +94,37 @@ bool next_question(const Options& options, size_t asked, std::string& question) 
 int main(int argc, char** argv) {
     const Options options = parse(argc, argv);
     std::string problem;
-    g4::GgufFile file;
-    if (!file.open(options.model_path)) return fail("cannot read model", options.model_path);
-    g4::Tokenizer tokenizer;
-    g4::ChatFormat format;
-    if (!tokenizer.load(file, &problem) || !format.load(tokenizer, &problem)) return fail("cannot load tokenizer", problem);
-
-    g4::Gemma4 model;
-    if (!model.load(file, options.context, &problem)) return fail("cannot load model", problem);
-    g4::WorkerPool pool(g4::fastest_cores(options.threads));
-    if (options.output_candidates > 0) model.shortlist_output_rows(options.output_candidates, pool);
-    if (options.gpu && !model.move_layers_to_gpu(pool, &problem)) return fail("cannot use GPU", problem);
-
-    g4::GgufFile drafter_file;
-    g4::Drafter drafter;
-    const bool drafts = !options.drafter_path.empty();
-    if (drafts && (!drafter_file.open(options.drafter_path) || !drafter.load(drafter_file, &problem))) {
-        return fail("cannot load drafter", problem);
+    g4::ChatEngine engine;
+    const auto started = Clock::now();
+    if (!engine.open({options.model_path, options.drafter_path, options.context, options.threads,
+                      options.output_candidates, options.gpu},
+                     &problem)) {
+        return fail("cannot start", problem);
     }
+    if (options.show_speed) {
+        std::fprintf(stderr, "[ready in %.1f s]\n", std::chrono::duration<double>(Clock::now() - started).count());
+    }
+    engine.start_chat(options.system_message, sampling_for(options, engine.recommended_sampling()));
 
-    g4::Sampler sampler(sampling_for(options, file));
-    g4::DraftSettings draft_settings;
-    draft_settings.least_chance = model.draft_chance_worth_reading();
-    g4::TextGenerator generator(model, drafts ? &drafter : nullptr, draft_settings, sampler, pool);
-
-    std::vector<uint32_t> unread;
-    format.start(options.system_message, unread);
     std::string question;
     for (size_t asked = 0; next_question(options, asked, question); ++asked) {
         if (question.find_first_not_of(" \t\r\n") == std::string::npos) continue;
-        format.ask(question, unread);
-        const uint32_t room_for_drafts = generator.most_drafted_tokens() + 1;
-        if (model.position() + unread.size() + room_for_drafts >= options.context) {
-            return fail("cannot continue", "conversation fills the whole context");
+        g4::AnswerReport report;
+        const auto print = [](std::string_view text) {
+            std::fwrite(text.data(), 1, text.size(), stdout);
+            std::fflush(stdout);
+            return true;
+        };
+        if (!engine.answer(question, options.longest_answer, print, &report, &problem)) {
+            return fail("cannot answer", problem);
         }
-        if (options.show_tokens) {
-            for (uint32_t token : unread) std::fprintf(stderr, "%u ", token);
-            std::fprintf(stderr, "\n");
-        }
-
-        const auto asked_at = Clock::now();
-        generator.read(unread);
-        Clock::time_point first_token_at;
-        uint32_t answer_tokens = 0;
-        uint32_t last_token = 0;
-        bool thinking = false;
-        generator.generate(
-            [&](uint32_t, uint32_t token) {
-                if (answer_tokens++ == 0) first_token_at = Clock::now();
-                last_token = token;
-                if (format.ends_answer(token)) return false;
-                if (format.starts_thoughts(token)) thinking = true;
-                if (!thinking) {
-                    const std::string text = tokenizer.decode(token);
-                    std::fwrite(text.data(), 1, text.size(), stdout);
-                    std::fflush(stdout);
-                }
-                if (format.ends_thoughts(token)) thinking = false;
-                return answer_tokens < options.longest_answer && model.position() + room_for_drafts < options.context;
-            },
-            [](uint32_t, const std::vector<g4::DraftedToken>&) {});
         std::printf("\n");
         std::fflush(stdout);
         if (options.show_speed) {
-            const double reading = seconds_between(asked_at, first_token_at);
-            std::fprintf(stderr, "[%zu tokens read in %.2f s, %u written at %.1f tok/s]\n", unread.size(), reading,
-                         answer_tokens, (answer_tokens - 1) / seconds_between(first_token_at, Clock::now()));
+            std::fprintf(stderr, "[%u tokens read in %.2f s, %u written at %.1f tok/s]\n", report.read_tokens,
+                         report.reading_seconds, report.written_tokens,
+                         (report.written_tokens - 1) / report.writing_seconds);
         }
-        unread.clear();
-        format.close_answer(last_token, unread);
     }
     return 0;
 }
