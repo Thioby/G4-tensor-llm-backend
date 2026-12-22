@@ -4,7 +4,7 @@ Dedykowany silnik inferencji LLM dla jednego układu: Google Tensor G4 w Pixelu 
 
 ## Stan
 
-**Silnik generuje tekst o ponad 50% szybciej niż LiteRT-LM na GPU** (22 grudnia 2026). Uruchamia Gemmę 4 E4B z pliku GGUF `Q4_0` na GPU przez Vulkan albo na CPU, liczy kilka tokenów na jeden odczyt wag i zgaduje kolejne drafterem MTP Google. Generuje zachłannie, a spekulacja nie zmienia wyniku.
+**Silnik generuje tekst o ponad 50% szybciej niż LiteRT-LM na GPU** (22 grudnia 2026). Uruchamia Gemmę 4 E4B z pliku GGUF `Q4_0` na GPU przez Vulkan albo na CPU, liczy kilka tokenów na jeden odczyt wag i zgaduje kolejne drafterem MTP Google. Spekulacja nie zmienia wyniku.
 
 | Gemma 4 E4B na Pixelu 10a | Dekodowanie (tok/s) | Prefill (tok/s) |
 | --- | --- | --- |
@@ -18,13 +18,14 @@ Dedykowany silnik inferencji LLM dla jednego układu: Google Tensor G4 w Pixelu 
 
 Obecny silnik: [docs/wsad-i-spekulacja.md](docs/wsad-i-spekulacja.md). Metodologia i starsze pomiary: [docs/benchmarki.md](docs/benchmarki.md). Zmierzone parametry telefonu: [docs/profil-urzadzenia.md](docs/profil-urzadzenia.md).
 
-Silnikowi brakuje tokenizera, szablonu czatu i próbkowania. Pozostałe dokumenty to analiza rozmowy badawczej z Gemini; ich liczby wydajności są szacunkami sprzed pomiarów i tam, gdzie się różnią, obowiązuje profil urządzenia.
+Rozmowę tekstową prowadzi `g4_chat`: [docs/rozmowa.md](docs/rozmowa.md). Brakuje biblioteki dla aplikacji, narzędzi i multimediów. Pozostałe dokumenty to analiza rozmowy badawczej z Gemini; ich liczby wydajności są szacunkami sprzed pomiarów i tam, gdzie się różnią, obowiązuje profil urządzenia.
 
 ## Dokumenty
 
 | Dokument | Zawartość |
 | --- | --- |
 | [docs/wsad-i-spekulacja.md](docs/wsad-i-spekulacja.md) | Obecny silnik: profil, przebieg wsadowy, drafter, wyniki wobec LiteRT-LM |
+| [docs/rozmowa.md](docs/rozmowa.md) | `g4_chat`: tokenizer, szablon czatu, próbkowanie |
 | [docs/benchmarki.md](docs/benchmarki.md) | Pomiary: LiteRT-LM (CPU i GPU), własny silnik i llama.cpp na Gemmie 4 E4B |
 | [docs/profil-urzadzenia.md](docs/profil-urzadzenia.md) | Zmierzony profil Pixela 10a: procesor, pamięć, termika, co widać bez roota |
 | [docs/analiza-rozmowy.md](docs/analiza-rozmowy.md) | Co powstało w rozmowie, co się potwierdziło, co trzeba sprostować, czego nie sprawdzono |
