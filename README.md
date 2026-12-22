@@ -30,6 +30,23 @@ How to read this:
 - The weight files are different quantizations of the same model, so this compares speed, not answer quality.
 - LiteRT-LM prefill and the rows without speculative decoding are from 16 December 2026, the rest from 22 December. Power draw was not measured.
 
+### Short calls from a real app
+
+13 calls recorded from an in-app assistant, replayed on the same phone. Average seconds per call, one run, greedy decoding, context 4096. This engine read the fixed system messages once after loading (2.4 s for E2B, 6.3 s for E4B; not included below).
+
+| Call | E2B, this engine | E2B, LiteRT-LM | E4B, this engine | E4B, LiteRT-LM |
+| --- | --- | --- | --- | --- |
+| Choose one of a few options (6) | **1.23** | 3.42 | **3.30** | 5.00 |
+| Fill a JSON field (1) | **0.34** | 1.89 | **0.83** | 2.45 |
+| Answer from documents (6), first token | **1.18** | 1.73 | 3.18 | **2.67** |
+| Answer from documents (6), whole answer | **2.89** | 3.98 | **5.06** | 7.43 |
+| All 13 calls together | **25.1** | 46.3 | **51.0** | 77.0 |
+
+- **On E4B, LiteRT-LM starts long answers sooner**, because it reads new text faster.
+- Whole answers have different lengths in both engines (on E4B ours were often shorter), so compare the first token and the writing speed: 50 against 22 tok/s on E2B, 30 against 17 on E4B.
+- LiteRT-LM ran E2B in float32 and E4B in float16, because E4B in float32 did not fit in memory.
+- On 134 labelled choices E2B was right 95 times in both engines. The LiteRT-LM answers for that test were recorded on a Mac.
+
 Raw results: [benchmarks/compare/](benchmarks/compare/). Method: [docs/benchmarki.md](docs/benchmarki.md) and [docs/wsad-i-spekulacja.md](docs/wsad-i-spekulacja.md) (in Polish).
 
 ## Where the speed comes from
@@ -39,6 +56,8 @@ Memory limits decoding: each pass reads about 3 GB of weights, and the phone del
 1. **Guesses several tokens at once.** Google's small MTP drafter proposes the next tokens and the model checks them in one pass. The answer is the same as without guessing.
 2. **Runs the layers on the GPU** with its own Vulkan shaders, using int8 cooperative matrices to read the prompt.
 3. **Shortens the output layer.** Instead of all 262,144 rows it computes only about 4096 best candidates exactly.
+4. **Does not read the same start twice.** It keeps the memory of repeated system messages and reads only the new part.
+5. **Does not write what is already known.** In JSON answers it puts the known text in itself, and picks from a list by comparing the options directly.
 
 ## Getting started
 
@@ -75,7 +94,7 @@ engine.close()
 
 ## Limits
 
-- Only Gemma 4 E4B in `Q4_0`, and only text: no images, audio, tools or thinking mode.
+- Only Gemma 4 E2B and E4B in `Q4_0`, and only text: no images, audio, tools or thinking mode.
 - An app with the model loaded uses about 4 GB of memory, and loading takes about 5 s.
 - A chat longer than the context (4096 tokens by default) ends with an error.
 - The NPU needs root, so it is out of scope ([why](docs/sciezka-npu.md)).

@@ -24,6 +24,23 @@ Znaczniki sterujące wpisane w treść wiadomości (np. `<|turn>`) są zwykłym 
 
 Przy losowaniu token wybiera zawsze model główny, a zgadnięcie draftera jest przyjmowane tylko wtedy, gdy trafiło w ten wybór. Rozkład odpowiedzi się więc nie zmienia.
 
+## Pojedyncze zapytania
+
+`ChatEngine::answer_once` odpowiada na jedno zapytanie bez historii: wiadomość systemowa, treść i opcjonalne pola JSON. Po nim trzeba zacząć rozmowę od nowa przez `start_chat`. Biblioteka dla Androida jeszcze tego nie udostępnia.
+
+- **Wspólny początek.** Silnik zostawia w pamięci najdłuższy znany początek promptu, a dla 8 ostatnich wiadomości systemowych trzyma kopię kluczy i wartości. `learn_start` czyta taką wiadomość zawczasu, np. po załadowaniu modelu.
+- **Pole z listą wyborów.** Model nie pisze, tylko porównujemy wyniki tokenów dozwolonych wartości.
+- **Pole tekstowe.** Klucze i znaki JSON wstawia silnik, model pisze samą wartość do zamykającego cudzysłowu.
+
+Wymuszany tekst musi wyglądać tak, jak model sam by go napisał: blok ```` ```json ````, wcięcia i te same granice tokenów. Zwarty JSON `{"pole":` i sam cudzysłów na wejściu sprawiały, że zamiast pustego pola model zmyślał wartości (15 z 70 odpowiedzi innych niż przy swobodnym pisaniu). Po zmianie różni się 5 z 70, i to tylko o pola, których nie było na liście.
+
+Sprawdzone i odrzucone:
+
+- Zgadywanie tokenów z powtórzeń w prompcie zamiast z draftera: ~5% na E2B, nic na E4B.
+- Rozpakowanie wag raz na 32 tokeny w `multiply_prompt.comp`: 88 zamiast 205 tok/s, prawdopodobnie przez brak rejestrów.
+
+Pomiar: `g4_calls` i `litertlm_calls` odtwarzają te same zapytania z katalogu plików.
+
 ## Sprawdzone (22 grudnia 2026)
 
 - Tokenizer: 2419 tekstów (polski, kod, emoji, pisma azjatyckie, losowe znaki) identycznie jak oficjalny `tokenizer.json`.

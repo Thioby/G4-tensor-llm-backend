@@ -1,0 +1,407 @@
+{
+ "device": "Pixel 10a",
+ "date": "2026-12-22",
+ "runs": 1,
+ "context": 4096,
+ "decoding": "greedy",
+ "engines": {
+  "g4 E2B": [
+   {
+    "call": "00-help",
+    "first_token_s": 1.191,
+    "total_s": 2.823,
+    "read_tokens": 879,
+    "reused_tokens": 251,
+    "written_tokens": 63
+   },
+   {
+    "call": "01-help",
+    "first_token_s": 1.063,
+    "total_s": 3.548,
+    "read_tokens": 839,
+    "reused_tokens": 258,
+    "written_tokens": 141
+   },
+   {
+    "call": "02-router",
+    "first_token_s": 1.074,
+    "total_s": 1.077,
+    "read_tokens": 1118,
+    "reused_tokens": 572,
+    "written_tokens": 1
+   },
+   {
+    "call": "03-router",
+    "first_token_s": 1.308,
+    "total_s": 1.311,
+    "read_tokens": 1243,
+    "reused_tokens": 570,
+    "written_tokens": 1
+   },
+   {
+    "call": "04-router",
+    "first_token_s": 1.398,
+    "total_s": 1.401,
+    "read_tokens": 1325,
+    "reused_tokens": 600,
+    "written_tokens": 1
+   },
+   {
+    "call": "05-help",
+    "first_token_s": 1.044,
+    "total_s": 1.941,
+    "read_tokens": 815,
+    "reused_tokens": 251,
+    "written_tokens": 47
+   },
+   {
+    "call": "06-router",
+    "first_token_s": 1.205,
+    "total_s": 1.209,
+    "read_tokens": 1207,
+    "reused_tokens": 572,
+    "written_tokens": 1
+   },
+   {
+    "call": "07-arguments",
+    "first_token_s": 0.343,
+    "total_s": 0.344,
+    "read_tokens": 127,
+    "reused_tokens": 80,
+    "written_tokens": 4
+   },
+   {
+    "call": "08-router",
+    "first_token_s": 1.304,
+    "total_s": 1.308,
+    "read_tokens": 1236,
+    "reused_tokens": 570,
+    "written_tokens": 1
+   },
+   {
+    "call": "09-help",
+    "first_token_s": 1.042,
+    "total_s": 3.887,
+    "read_tokens": 824,
+    "reused_tokens": 251,
+    "written_tokens": 156
+   },
+   {
+    "call": "10-help",
+    "first_token_s": 1.355,
+    "total_s": 3.561,
+    "read_tokens": 1024,
+    "reused_tokens": 258,
+    "written_tokens": 96
+   },
+   {
+    "call": "11-router",
+    "first_token_s": 1.074,
+    "total_s": 1.078,
+    "read_tokens": 1135,
+    "reused_tokens": 572,
+    "written_tokens": 1
+   },
+   {
+    "call": "12-help",
+    "first_token_s": 1.377,
+    "total_s": 1.592,
+    "read_tokens": 1014,
+    "reused_tokens": 251,
+    "written_tokens": 14
+   }
+  ],
+  "litert-lm E2B float32": [
+   {
+    "call": "00-help",
+    "first_token_s": 2.861,
+    "total_s": 3.798,
+    "read_tokens": 879,
+    "written_tokens": 14
+   },
+   {
+    "call": "01-help",
+    "first_token_s": 1.618,
+    "total_s": 6.878,
+    "read_tokens": 839,
+    "written_tokens": 127
+   },
+   {
+    "call": "02-router",
+    "first_token_s": 3.289,
+    "total_s": 3.87,
+    "read_tokens": 1118,
+    "written_tokens": 6
+   },
+   {
+    "call": "03-router",
+    "first_token_s": 2.96,
+    "total_s": 3.333,
+    "read_tokens": 1243,
+    "written_tokens": 6
+   },
+   {
+    "call": "04-router",
+    "first_token_s": 3.257,
+    "total_s": 3.625,
+    "read_tokens": 1325,
+    "written_tokens": 6
+   },
+   {
+    "call": "05-help",
+    "first_token_s": 1.472,
+    "total_s": 2.151,
+    "read_tokens": 815,
+    "written_tokens": 14
+   },
+   {
+    "call": "06-router",
+    "first_token_s": 2.887,
+    "total_s": 3.276,
+    "read_tokens": 1207,
+    "written_tokens": 6
+   },
+   {
+    "call": "07-arguments",
+    "first_token_s": 1.363,
+    "total_s": 1.888,
+    "read_tokens": 127,
+    "written_tokens": 10
+   },
+   {
+    "call": "08-router",
+    "first_token_s": 2.913,
+    "total_s": 3.269,
+    "read_tokens": 1236,
+    "written_tokens": 6
+   },
+   {
+    "call": "09-help",
+    "first_token_s": 1.431,
+    "total_s": 3.806,
+    "read_tokens": 824,
+    "written_tokens": 49
+   },
+   {
+    "call": "10-help",
+    "first_token_s": 1.412,
+    "total_s": 4.966,
+    "read_tokens": 1024,
+    "written_tokens": 82
+   },
+   {
+    "call": "11-router",
+    "first_token_s": 2.772,
+    "total_s": 3.149,
+    "read_tokens": 1135,
+    "written_tokens": 6
+   },
+   {
+    "call": "12-help",
+    "first_token_s": 1.566,
+    "total_s": 2.276,
+    "read_tokens": 1014,
+    "written_tokens": 14
+   }
+  ],
+  "g4 E4B": [
+   {
+    "call": "00-help",
+    "first_token_s": 3.141,
+    "total_s": 3.817,
+    "read_tokens": 879,
+    "reused_tokens": 251,
+    "written_tokens": 14
+   },
+   {
+    "call": "01-help",
+    "first_token_s": 2.868,
+    "total_s": 9.961,
+    "read_tokens": 839,
+    "reused_tokens": 258,
+    "written_tokens": 227
+   },
+   {
+    "call": "02-router",
+    "first_token_s": 2.905,
+    "total_s": 2.91,
+    "read_tokens": 1118,
+    "reused_tokens": 572,
+    "written_tokens": 1
+   },
+   {
+    "call": "03-router",
+    "first_token_s": 3.519,
+    "total_s": 3.524,
+    "read_tokens": 1243,
+    "reused_tokens": 570,
+    "written_tokens": 1
+   },
+   {
+    "call": "04-router",
+    "first_token_s": 3.72,
+    "total_s": 3.725,
+    "read_tokens": 1325,
+    "reused_tokens": 600,
+    "written_tokens": 1
+   },
+   {
+    "call": "05-help",
+    "first_token_s": 2.798,
+    "total_s": 3.452,
+    "read_tokens": 815,
+    "reused_tokens": 251,
+    "written_tokens": 14
+   },
+   {
+    "call": "06-router",
+    "first_token_s": 3.281,
+    "total_s": 3.286,
+    "read_tokens": 1207,
+    "reused_tokens": 572,
+    "written_tokens": 1
+   },
+   {
+    "call": "07-arguments",
+    "first_token_s": 0.832,
+    "total_s": 0.833,
+    "read_tokens": 127,
+    "reused_tokens": 80,
+    "written_tokens": 4
+   },
+   {
+    "call": "08-router",
+    "first_token_s": 3.491,
+    "total_s": 3.496,
+    "read_tokens": 1236,
+    "reused_tokens": 570,
+    "written_tokens": 1
+   },
+   {
+    "call": "09-help",
+    "first_token_s": 2.832,
+    "total_s": 3.37,
+    "read_tokens": 824,
+    "reused_tokens": 251,
+    "written_tokens": 14
+   },
+   {
+    "call": "10-help",
+    "first_token_s": 3.743,
+    "total_s": 5.512,
+    "read_tokens": 1024,
+    "reused_tokens": 258,
+    "written_tokens": 59
+   },
+   {
+    "call": "11-router",
+    "first_token_s": 2.865,
+    "total_s": 2.871,
+    "read_tokens": 1135,
+    "reused_tokens": 572,
+    "written_tokens": 1
+   },
+   {
+    "call": "12-help",
+    "first_token_s": 3.724,
+    "total_s": 4.27,
+    "read_tokens": 1014,
+    "reused_tokens": 251,
+    "written_tokens": 14
+   }
+  ],
+  "litert-lm E4B float16": [
+   {
+    "call": "00-help",
+    "first_token_s": 3.208,
+    "total_s": 10.026,
+    "read_tokens": 879,
+    "written_tokens": 102
+   },
+   {
+    "call": "01-help",
+    "first_token_s": 2.526,
+    "total_s": 12.508,
+    "read_tokens": 839,
+    "written_tokens": 193
+   },
+   {
+    "call": "02-router",
+    "first_token_s": 4.584,
+    "total_s": 5.245,
+    "read_tokens": 1118,
+    "written_tokens": 6
+   },
+   {
+    "call": "03-router",
+    "first_token_s": 4.304,
+    "total_s": 4.856,
+    "read_tokens": 1243,
+    "written_tokens": 6
+   },
+   {
+    "call": "04-router",
+    "first_token_s": 4.97,
+    "total_s": 5.506,
+    "read_tokens": 1325,
+    "written_tokens": 6
+   },
+   {
+    "call": "05-help",
+    "first_token_s": 2.75,
+    "total_s": 7.104,
+    "read_tokens": 815,
+    "written_tokens": 69
+   },
+   {
+    "call": "06-router",
+    "first_token_s": 4.351,
+    "total_s": 4.898,
+    "read_tokens": 1207,
+    "written_tokens": 6
+   },
+   {
+    "call": "07-arguments",
+    "first_token_s": 1.528,
+    "total_s": 2.446,
+    "read_tokens": 127,
+    "written_tokens": 14
+   },
+   {
+    "call": "08-router",
+    "first_token_s": 4.312,
+    "total_s": 4.84,
+    "read_tokens": 1236,
+    "written_tokens": 6
+   },
+   {
+    "call": "09-help",
+    "first_token_s": 2.561,
+    "total_s": 7.319,
+    "read_tokens": 824,
+    "written_tokens": 76
+   },
+   {
+    "call": "10-help",
+    "first_token_s": 2.434,
+    "total_s": 4.188,
+    "read_tokens": 1024,
+    "written_tokens": 30
+   },
+   {
+    "call": "11-router",
+    "first_token_s": 4.052,
+    "total_s": 4.628,
+    "read_tokens": 1135,
+    "written_tokens": 6
+   },
+   {
+    "call": "12-help",
+    "first_token_s": 2.536,
+    "total_s": 3.459,
+    "read_tokens": 1014,
+    "written_tokens": 14
+   }
+  ]
+ }
+}
