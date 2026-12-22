@@ -68,9 +68,43 @@ adb push bench/prompts/. /data/local/tmp/g4bench/prompts/
 
 `model.safetensors` pochodzi z `google/gemma-4-E4B-it-assistant` (dla QAT: `google/gemma-4-E4B-it-qat-q4_0-unquantized-assistant`). GGUF draftera z `ggml-org` nie zawiera centroidów i się nie nadaje.
 
+## Backend GPU (Vulkan)
+
+Flaga `--gpu`. Wszystkie warstwy transformera liczy Mali-G715; na CPU zostają osadzenia tokenów, projekcja wejść warstw, warstwa wyjściowa i drafter. Prompt angielski, ten sam protokół:
+
+| | 256 tokenów, biegi 1 / 2 / 3 | 1500 tokenów ciągiem | Prefill 512 | Szczyt: rdzenie / obudowa (256) |
+| --- | --- | --- | --- | --- |
+| **Nasz silnik, GPU + drafter** | **21,1 / 20,9 / 20,9** | **20,4** | 109–113 | 87 / 35,8 °C |
+| Nasz silnik, CPU + drafter | 17,4 / 16,8 / 16,6 | 13,1 | 57–66 | 91 / 37,1 °C |
+| LiteRT-LM GPU, spekulacja | 11,9 / 13,4 / 13,5 | 13,3 | 255–309 | 74 / 33,7 °C |
+
+Krótkie biegi po 64 tokeny: angielski 17,9, polski 16,7, kod 23,6, JSON 28,5 tok/s.
+
+### Zgodność
+
+- Spekulacja nie zmienia wyniku na GPU: 4 prompty po 64 tokeny i 2 prompty po 32 tokeny za prefillem 700 (poza oknem 512) są identyczne z generowaniem po jednym tokenie.
+- GPU i CPU dają te same tokeny do 226. włącznie na prompcie angielskim i na wszystkich 32 po prefillu 700 (angielski, polski). Zaokrąglenia są inne, więc przy prawie równych kandydatach mogą się rozejść.
+
+### Co decydowało o szybkości
+
+| Zmiana | Efekt (przebieg 8 tokenów) |
+| --- | --- |
+| Podział kolumn między 4 podgrupy w macierzach poniżej 8192 wierszy, 16 podgrup poniżej 1024 | `down` 50 → 23 ms, `egate` 17 → 3 ms, q/k/v 14 → 9 ms |
+| Dwa czuwające wątki CPU w czasie pracy GPU | części na CPU 3–4× szybsze; bez tego rdzenie zrzucają taktowanie |
+| Podział pozycji między podgrupy przy sumowaniu wartości | 19 → 7 ms przy kontekście 700 |
+| Zapytania w rejestrach jako FP16, jedna pozycja naraz przy liczeniu wyników uwagi | 17,5 → 7 ms przy kontekście 700 |
+
+Przebieg GPU na 2 / 8 tokenów: 84 / 95 ms (pomiar przed ostatnią zmianą uwagi). Dodatkowe tokeny są prawie darmowe, więc próg draftu na GPU to 0,35 zamiast 0,55.
+
+### Ograniczenia
+
+- Wagi leżą w pamięci GPU (~2,3 GB), której system nie może zwolnić tak jak stron pliku GGUF. Strony pliku zwalniamy po skopiowaniu.
+- Prefill jest ~2,5× wolniejszy od LiteRT. Wsad ma najwyżej 8 tokenów, a shader na 16 zwalnia; potrzebny jest osobny.
+- Czuwające wątki zużywają energię; poboru prądu nie mierzono.
+
 ## Test GPU: shader `Q4_0` na Vulkanie
 
-[shaders/multiply_q4.comp](../shaders/multiply_q4.comp) i [bench/gpu_kernel_speed.cpp](../bench/gpu_kernel_speed.cpp), 530 MB losowych wag, bariera po każdej macierzy, wyniki zgodne z CPU (błąd względny ≤ 2,4·10⁻⁷). Surowe dane: [benchmarks/gpu-kernel-speed.json](../benchmarks/gpu-kernel-speed.json).
+[bench/multiply_q4.comp](../bench/multiply_q4.comp) i [bench/gpu_kernel_speed.cpp](../bench/gpu_kernel_speed.cpp), 530 MB losowych wag, bariera po każdej macierzy, wyniki zgodne z CPU (błąd względny ≤ 2,4·10⁻⁷). Surowe dane: [benchmarks/gpu-kernel-speed.json](../benchmarks/gpu-kernel-speed.json).
 
 | Tokenów naraz | Mali-G715, 2 wiersze na wątek | CPU, X4 + 3× A720 |
 | --- | --- | --- |
@@ -82,4 +116,3 @@ adb push bench/prompts/. /data/local/tmp/g4bench/prompts/
 - 3 minuty bez przerwy z 4 tokenami: 30,1 → 29,5 GB/s. Kolejna minuta z 8 tokenami: 30,1 GB/s. Obudowa doszła do 37,4 °C bez dławienia.
 - Osiem tokenów kosztuje tyle co jeden, więc na GPU opłacają się pełne drafty po 7 tokenów.
 - 16 tokenów w tym shaderze jest gorsze niż dwa razy po 8. Szybszy prefill wymaga innego shadera; sterownik ma `VK_KHR_cooperative_matrix`, jeszcze niesprawdzone.
-- To sam kernel. Uwaga, normalizacje, warstwa wyjściowa i drafter na GPU nie są napisane.
