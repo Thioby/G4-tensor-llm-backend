@@ -4,24 +4,26 @@ Dedykowany silnik inferencji LLM dla jednego układu: Google Tensor G4 w Pixelu 
 
 ## Stan
 
-**Silnik v0 działa na telefonie i jest zmierzony** (16 grudnia 2026). Uruchamia Gemmę 4 E4B z pliku GGUF `Q4_0` na CPU, generuje zachłannie i zgadza się z llama.cpp.
+**W odpowiedziach do 256 tokenów silnik jest szybszy od LiteRT-LM na GPU** (22 grudnia 2026). Uruchamia Gemmę 4 E4B z pliku GGUF `Q4_0` na CPU, liczy kilka tokenów na jeden odczyt wag i zgaduje kolejne drafterem MTP Google. Generuje zachłannie, a spekulacja nie zmienia wyniku.
 
 | Gemma 4 E4B na Pixelu 10a | Dekodowanie (tok/s) | Prefill (tok/s) |
 | --- | --- | --- |
+| **Nasz silnik, CPU + drafter** | **17,4 → 16,6**; 13,1 przy 1500 tokenach ciągiem | 57–66 |
 | LiteRT-LM GPU (silnik aplikacji POS) | 9,6–9,8 | 255–309 |
-| LiteRT-LM GPU z dekodowaniem spekulatywnym (POS go nie włącza) | 12,3–13,8 | bez zmian |
+| LiteRT-LM GPU z dekodowaniem spekulatywnym (POS go nie włącza) | 11,9–13,8; 13,3 przy 1500 tokenach ciągiem | bez zmian |
 | LiteRT-LM CPU | 8,6 → 6,5 | 49–73 |
 | Nasz silnik v0, CPU | 8,1 → 6,6 | 14–16 |
 | llama.cpp, CPU | 5,6 | 19 |
 
-Szczegóły i metodologia: [docs/benchmarki.md](docs/benchmarki.md). Zmierzone parametry telefonu: [docs/profil-urzadzenia.md](docs/profil-urzadzenia.md).
+Obecny silnik: [docs/wsad-i-spekulacja.md](docs/wsad-i-spekulacja.md). Metodologia i starsze pomiary: [docs/benchmarki.md](docs/benchmarki.md). Zmierzone parametry telefonu: [docs/profil-urzadzenia.md](docs/profil-urzadzenia.md).
 
-Silnikowi brakuje tokenizera, szablonu czatu, próbkowania i prefillu wsadowego. Pozostałe dokumenty to analiza rozmowy badawczej z Gemini; ich liczby wydajności są szacunkami sprzed pomiarów i tam, gdzie się różnią, obowiązuje profil urządzenia.
+Silnikowi brakuje tokenizera, szablonu czatu i próbkowania. Pozostałe dokumenty to analiza rozmowy badawczej z Gemini; ich liczby wydajności są szacunkami sprzed pomiarów i tam, gdzie się różnią, obowiązuje profil urządzenia.
 
 ## Dokumenty
 
 | Dokument | Zawartość |
 | --- | --- |
+| [docs/wsad-i-spekulacja.md](docs/wsad-i-spekulacja.md) | Obecny silnik: profil, przebieg wsadowy, drafter, wyniki wobec LiteRT-LM |
 | [docs/benchmarki.md](docs/benchmarki.md) | Pomiary: LiteRT-LM (CPU i GPU), własny silnik i llama.cpp na Gemmie 4 E4B |
 | [docs/profil-urzadzenia.md](docs/profil-urzadzenia.md) | Zmierzony profil Pixela 10a: procesor, pamięć, termika, co widać bez roota |
 | [docs/analiza-rozmowy.md](docs/analiza-rozmowy.md) | Co powstało w rozmowie, co się potwierdziło, co trzeba sprostować, czego nie sprawdzono |
