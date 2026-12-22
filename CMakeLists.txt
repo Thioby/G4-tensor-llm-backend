@@ -24,6 +24,22 @@ add_executable(kernel_speed bench/kernel_speed.cpp src/kernels.cpp)
 
 add_executable(memory_bandwidth bench/memory_bandwidth.cpp)
 
+add_executable(gpu_kernel_speed bench/gpu_kernel_speed.cpp)
+target_link_libraries(gpu_kernel_speed PRIVATE vulkan)
+find_program(GLSLC glslc HINTS ${ANDROID_NDK}/shader-tools/${ANDROID_HOST_TAG} REQUIRED NO_CMAKE_FIND_ROOT_PATH)
+foreach(rows 1 2 4 8)
+    foreach(tokens 1 2 4 8 16)
+        set(compiled ${CMAKE_BINARY_DIR}/shaders/q4_r${rows}_t${tokens}.spv)
+        add_custom_command(OUTPUT ${compiled}
+            COMMAND ${GLSLC} --target-env=vulkan1.3 -O -DROWS=${rows} -DTOKENS=${tokens}
+                    ${CMAKE_SOURCE_DIR}/shaders/multiply_q4.comp -o ${compiled}
+            DEPENDS shaders/multiply_q4.comp)
+        list(APPEND compiled_shaders ${compiled})
+    endforeach()
+endforeach()
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/shaders)
+add_custom_target(shaders ALL DEPENDS ${compiled_shaders})
+
 set(LITERT_LM_LIBRARY "" CACHE FILEPATH "libLiteRtLm.so pulled from the device")
 if(LITERT_LM_LIBRARY)
     add_executable(litertlm_baseline bench/litertlm_baseline.cpp)

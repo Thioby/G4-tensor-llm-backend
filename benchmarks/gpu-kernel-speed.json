@@ -1,0 +1,768 @@
+{
+ "name": "gpu-kernel-speed",
+ "note": "Q4 shader on Mali-G715, 530 MB of weights, barrier after every matrix; short sweep, then 180 s with 4 tokens and 60 s with 8 tokens without pauses; POS closed, on charger",
+ "started_at": "2026-12-22T10:52:35",
+ "device": {
+  "model": "Pixel 10a",
+  "soc": "Tensor G4",
+  "android": "17",
+  "build": "CP2A.260605.012"
+ },
+ "memory_before": {
+  "MemAvailable_mb": 4243,
+  "SwapFree_mb": 2119
+ },
+ "temperatures_before": {
+  "G3D": 35.0,
+  "MID": 36.0,
+  "LITTLE": 36.0,
+  "VIRTUAL-SKIN": 28.8,
+  "BIG": 35.0
+ },
+ "command": "./gpu_kernel_speed shaders 36 0.6; ./gpu_kernel_speed shaders 36 180 2 4 15; ./gpu_kernel_speed shaders 36 60 2 8 15",
+ "seconds": 260.8,
+ "output": [
+  {
+   "rows": 1,
+   "tokens": 1,
+   "at_s": 1,
+   "gb_per_s": 29.65,
+   "error": 9.2e-08
+  },
+  {
+   "rows": 2,
+   "tokens": 1,
+   "at_s": 1,
+   "gb_per_s": 30.43,
+   "error": 1.5e-07
+  },
+  {
+   "rows": 4,
+   "tokens": 1,
+   "at_s": 1,
+   "gb_per_s": 32.39,
+   "error": 1.1e-07
+  },
+  {
+   "rows": 8,
+   "tokens": 1,
+   "at_s": 1,
+   "gb_per_s": 33.6,
+   "error": 9.4e-08
+  },
+  {
+   "rows": 1,
+   "tokens": 2,
+   "at_s": 1,
+   "gb_per_s": 30.14,
+   "error": 9.2e-08
+  },
+  {
+   "rows": 2,
+   "tokens": 2,
+   "at_s": 1,
+   "gb_per_s": 30.24,
+   "error": 1.5e-07
+  },
+  {
+   "rows": 4,
+   "tokens": 2,
+   "at_s": 1,
+   "gb_per_s": 32.57,
+   "error": 1.8e-07
+  },
+  {
+   "rows": 8,
+   "tokens": 2,
+   "at_s": 1,
+   "gb_per_s": 21.5,
+   "error": 1.1e-07
+  },
+  {
+   "rows": 1,
+   "tokens": 4,
+   "at_s": 1,
+   "gb_per_s": 27.63,
+   "error": 1.2e-07
+  },
+  {
+   "rows": 2,
+   "tokens": 4,
+   "at_s": 1,
+   "gb_per_s": 30.12,
+   "error": 1.5e-07
+  },
+  {
+   "rows": 4,
+   "tokens": 4,
+   "at_s": 1,
+   "gb_per_s": 28.54,
+   "error": 1.8e-07
+  },
+  {
+   "rows": 8,
+   "tokens": 4,
+   "at_s": 1,
+   "gb_per_s": 14.4,
+   "error": 1.5e-07
+  },
+  {
+   "rows": 1,
+   "tokens": 8,
+   "at_s": 1,
+   "gb_per_s": 21.12,
+   "error": 1.2e-07
+  },
+  {
+   "rows": 2,
+   "tokens": 8,
+   "at_s": 1,
+   "gb_per_s": 29.07,
+   "error": 1.5e-07
+  },
+  {
+   "rows": 4,
+   "tokens": 8,
+   "at_s": 1,
+   "gb_per_s": 14.81,
+   "error": 1.8e-07
+  },
+  {
+   "rows": 8,
+   "tokens": 8,
+   "at_s": 1,
+   "gb_per_s": 6.5,
+   "error": 1.5e-07
+  },
+  {
+   "rows": 1,
+   "tokens": 16,
+   "at_s": 1,
+   "gb_per_s": 6.88,
+   "error": 1.6e-07
+  },
+  {
+   "rows": 2,
+   "tokens": 16,
+   "at_s": 1,
+   "gb_per_s": 8.82,
+   "error": 2.4e-07
+  },
+  {
+   "rows": 4,
+   "tokens": 16,
+   "at_s": 1,
+   "gb_per_s": 6.1,
+   "error": 1.9e-07
+  },
+  {
+   "rows": 8,
+   "tokens": 16,
+   "at_s": 1,
+   "gb_per_s": 2.72,
+   "error": 1.9e-07
+  },
+  {
+   "rows": 2,
+   "tokens": 4,
+   "at_s": 15,
+   "gb_per_s": 30.08,
+   "error": 1.5e-07
+  },
+  {
+   "rows": 2,
+   "tokens": 4,
+   "at_s": 30,
+   "gb_per_s": 29.87,
+   "error": 1.5e-07
+  },
+  {
+   "rows": 2,
+   "tokens": 4,
+   "at_s": 45,
+   "gb_per_s": 29.9,
+   "error": 1.5e-07
+  },
+  {
+   "rows": 2,
+   "tokens": 4,
+   "at_s": 60,
+   "gb_per_s": 29.69,
+   "error": 1.5e-07
+  },
+  {
+   "rows": 2,
+   "tokens": 4,
+   "at_s": 75,
+   "gb_per_s": 29.96,
+   "error": 1.5e-07
+  },
+  {
+   "rows": 2,
+   "tokens": 4,
+   "at_s": 90,
+   "gb_per_s": 29.9,
+   "error": 1.5e-07
+  },
+  {
+   "rows": 2,
+   "tokens": 4,
+   "at_s": 105,
+   "gb_per_s": 30.95,
+   "error": 1.5e-07
+  },
+  {
+   "rows": 2,
+   "tokens": 4,
+   "at_s": 120,
+   "gb_per_s": 29.87,
+   "error": 1.5e-07
+  },
+  {
+   "rows": 2,
+   "tokens": 4,
+   "at_s": 135,
+   "gb_per_s": 29.56,
+   "error": 1.5e-07
+  },
+  {
+   "rows": 2,
+   "tokens": 4,
+   "at_s": 150,
+   "gb_per_s": 29.46,
+   "error": 1.5e-07
+  },
+  {
+   "rows": 2,
+   "tokens": 4,
+   "at_s": 165,
+   "gb_per_s": 29.46,
+   "error": 1.5e-07
+  },
+  {
+   "rows": 2,
+   "tokens": 4,
+   "at_s": 180,
+   "gb_per_s": 29.51,
+   "error": 1.5e-07
+  },
+  {
+   "rows": 2,
+   "tokens": 8,
+   "at_s": 15,
+   "gb_per_s": 30.07,
+   "error": 1.5e-07
+  },
+  {
+   "rows": 2,
+   "tokens": 8,
+   "at_s": 30,
+   "gb_per_s": 29.93,
+   "error": 1.5e-07
+  },
+  {
+   "rows": 2,
+   "tokens": 8,
+   "at_s": 45,
+   "gb_per_s": 30.26,
+   "error": 1.5e-07
+  },
+  {
+   "rows": 2,
+   "tokens": 8,
+   "at_s": 60,
+   "gb_per_s": 30.05,
+   "error": 1.5e-07
+  }
+ ],
+ "memory_after": {
+  "MemAvailable_mb": 4242,
+  "SwapFree_mb": 2122
+ },
+ "samples": [
+  {
+   "at_s": 0.0,
+   "G3D": 35.0,
+   "MID": 36.0,
+   "LITTLE": 35.0,
+   "VIRTUAL-SKIN": 28.8,
+   "BIG": 35.0,
+   "little_khz": 1098000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 5.8,
+   "G3D": 45.0,
+   "MID": 40.0,
+   "LITTLE": 42.0,
+   "VIRTUAL-SKIN": 28.5,
+   "BIG": 42.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 11.6,
+   "G3D": 50.0,
+   "MID": 43.0,
+   "LITTLE": 44.0,
+   "VIRTUAL-SKIN": 28.3,
+   "BIG": 46.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 17.4,
+   "G3D": 46.0,
+   "MID": 45.0,
+   "LITTLE": 48.0,
+   "VIRTUAL-SKIN": 28.3,
+   "BIG": 64.0,
+   "little_khz": 1098000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 23.4,
+   "G3D": 55.0,
+   "MID": 46.0,
+   "LITTLE": 48.0,
+   "VIRTUAL-SKIN": 28.8,
+   "BIG": 49.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 29.7,
+   "G3D": 58.0,
+   "MID": 49.0,
+   "LITTLE": 50.0,
+   "VIRTUAL-SKIN": 29.4,
+   "BIG": 52.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 36.2,
+   "G3D": 59.0,
+   "MID": 50.0,
+   "LITTLE": 51.0,
+   "VIRTUAL-SKIN": 30.1,
+   "BIG": 53.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 42.3,
+   "G3D": 60.0,
+   "MID": 50.0,
+   "LITTLE": 52.0,
+   "VIRTUAL-SKIN": 30.5,
+   "BIG": 54.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 48.2,
+   "G3D": 61.0,
+   "MID": 51.0,
+   "LITTLE": 52.0,
+   "VIRTUAL-SKIN": 30.7,
+   "BIG": 55.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 54.2,
+   "G3D": 62.0,
+   "MID": 52.0,
+   "LITTLE": 53.0,
+   "VIRTUAL-SKIN": 31.0,
+   "BIG": 56.0,
+   "little_khz": 1098000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 60.0,
+   "G3D": 62.0,
+   "MID": 53.0,
+   "LITTLE": 54.0,
+   "VIRTUAL-SKIN": 31.1,
+   "BIG": 56.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 65.9,
+   "G3D": 63.0,
+   "MID": 53.0,
+   "LITTLE": 54.0,
+   "VIRTUAL-SKIN": 31.3,
+   "BIG": 57.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 71.7,
+   "G3D": 63.0,
+   "MID": 53.0,
+   "LITTLE": 55.0,
+   "VIRTUAL-SKIN": 31.4,
+   "BIG": 57.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 77.5,
+   "G3D": 63.0,
+   "MID": 53.0,
+   "LITTLE": 55.0,
+   "VIRTUAL-SKIN": 31.5,
+   "BIG": 58.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 83.4,
+   "G3D": 64.0,
+   "MID": 54.0,
+   "LITTLE": 55.0,
+   "VIRTUAL-SKIN": 31.8,
+   "BIG": 58.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 89.8,
+   "G3D": 64.0,
+   "MID": 55.0,
+   "LITTLE": 55.0,
+   "VIRTUAL-SKIN": 32.3,
+   "BIG": 58.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 95.7,
+   "G3D": 65.0,
+   "MID": 55.0,
+   "LITTLE": 56.0,
+   "VIRTUAL-SKIN": 32.6,
+   "BIG": 58.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 101.9,
+   "G3D": 65.0,
+   "MID": 55.0,
+   "LITTLE": 57.0,
+   "VIRTUAL-SKIN": 32.7,
+   "BIG": 59.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 107.9,
+   "G3D": 65.0,
+   "MID": 56.0,
+   "LITTLE": 57.0,
+   "VIRTUAL-SKIN": 33.0,
+   "BIG": 60.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 113.8,
+   "G3D": 67.0,
+   "MID": 57.0,
+   "LITTLE": 57.0,
+   "VIRTUAL-SKIN": 33.5,
+   "BIG": 60.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 120.6,
+   "G3D": 67.0,
+   "MID": 57.0,
+   "LITTLE": 58.0,
+   "VIRTUAL-SKIN": 33.7,
+   "BIG": 60.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 127.1,
+   "G3D": 67.0,
+   "MID": 56.0,
+   "LITTLE": 58.0,
+   "VIRTUAL-SKIN": 33.9,
+   "BIG": 61.0,
+   "little_khz": 1197000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 133.4,
+   "G3D": 66.0,
+   "MID": 56.0,
+   "LITTLE": 57.0,
+   "VIRTUAL-SKIN": 34.2,
+   "BIG": 60.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 140.2,
+   "G3D": 66.0,
+   "MID": 57.0,
+   "LITTLE": 58.0,
+   "VIRTUAL-SKIN": 34.4,
+   "BIG": 61.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 146.7,
+   "G3D": 66.0,
+   "MID": 56.0,
+   "LITTLE": 58.0,
+   "VIRTUAL-SKIN": 34.5,
+   "BIG": 60.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 152.9,
+   "G3D": 67.0,
+   "MID": 57.0,
+   "LITTLE": 58.0,
+   "VIRTUAL-SKIN": 34.7,
+   "BIG": 61.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 158.8,
+   "G3D": 67.0,
+   "MID": 57.0,
+   "LITTLE": 58.0,
+   "VIRTUAL-SKIN": 34.9,
+   "BIG": 61.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 164.9,
+   "G3D": 66.0,
+   "MID": 57.0,
+   "LITTLE": 58.0,
+   "VIRTUAL-SKIN": 35.1,
+   "BIG": 61.0,
+   "little_khz": 1098000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 171.5,
+   "G3D": 67.0,
+   "MID": 58.0,
+   "LITTLE": 58.0,
+   "VIRTUAL-SKIN": 35.1,
+   "BIG": 61.0,
+   "little_khz": 1098000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 177.4,
+   "G3D": 67.0,
+   "MID": 59.0,
+   "LITTLE": 58.0,
+   "VIRTUAL-SKIN": 35.2,
+   "BIG": 62.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 183.3,
+   "G3D": 67.0,
+   "MID": 57.0,
+   "LITTLE": 59.0,
+   "VIRTUAL-SKIN": 35.3,
+   "BIG": 61.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 189.2,
+   "G3D": 67.0,
+   "MID": 58.0,
+   "LITTLE": 60.0,
+   "VIRTUAL-SKIN": 35.6,
+   "BIG": 61.0,
+   "little_khz": 1098000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 195.1,
+   "G3D": 68.0,
+   "MID": 58.0,
+   "LITTLE": 59.0,
+   "VIRTUAL-SKIN": 35.9,
+   "BIG": 62.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 200.9,
+   "G3D": 69.0,
+   "MID": 57.0,
+   "LITTLE": 58.0,
+   "VIRTUAL-SKIN": 36.0,
+   "BIG": 61.0,
+   "little_khz": 1098000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 206.7,
+   "G3D": 74.0,
+   "MID": 60.0,
+   "LITTLE": 62.0,
+   "VIRTUAL-SKIN": 36.2,
+   "BIG": 65.0,
+   "little_khz": 1098000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 212.6,
+   "G3D": 76.0,
+   "MID": 61.0,
+   "LITTLE": 64.0,
+   "VIRTUAL-SKIN": 36.2,
+   "BIG": 67.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 218.9,
+   "G3D": 76.0,
+   "MID": 62.0,
+   "LITTLE": 64.0,
+   "VIRTUAL-SKIN": 36.6,
+   "BIG": 68.0,
+   "little_khz": 1098000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 225.0,
+   "G3D": 77.0,
+   "MID": 62.0,
+   "LITTLE": 65.0,
+   "VIRTUAL-SKIN": 37.0,
+   "BIG": 68.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 230.9,
+   "G3D": 78.0,
+   "MID": 63.0,
+   "LITTLE": 65.0,
+   "VIRTUAL-SKIN": 37.2,
+   "BIG": 69.0,
+   "little_khz": 1098000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 236.6,
+   "G3D": 78.0,
+   "MID": 63.0,
+   "LITTLE": 65.0,
+   "VIRTUAL-SKIN": 37.3,
+   "BIG": 70.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 242.3,
+   "G3D": 79.0,
+   "MID": 65.0,
+   "LITTLE": 66.0,
+   "VIRTUAL-SKIN": 37.4,
+   "BIG": 70.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 248.1,
+   "G3D": 77.0,
+   "MID": 65.0,
+   "LITTLE": 66.0,
+   "VIRTUAL-SKIN": 37.5,
+   "BIG": 69.0,
+   "little_khz": 1098000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 253.9,
+   "G3D": 79.0,
+   "MID": 65.0,
+   "LITTLE": 66.0,
+   "VIRTUAL-SKIN": 37.6,
+   "BIG": 70.0,
+   "little_khz": 1098000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 259.7,
+   "G3D": 80.0,
+   "MID": 65.0,
+   "LITTLE": 67.0,
+   "VIRTUAL-SKIN": 38.1,
+   "BIG": 70.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  }
+ ]
+}

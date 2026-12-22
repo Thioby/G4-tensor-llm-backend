@@ -1,0 +1,75 @@
+#version 460
+#extension GL_EXT_shader_16bit_storage : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_spirv_intrinsics : require
+#extension GL_EXT_control_flow_attributes : require
+
+#ifndef ROWS
+#define ROWS 4
+#endif
+#ifndef TOKENS
+#define TOKENS 1
+#endif
+#define LANES 16
+
+layout(local_size_x = LANES * 4) in;
+
+struct InputScale {
+    float scale;
+    int offset;
+};
+
+layout(binding = 0) readonly buffer Weights { uvec4 weights[]; };
+layout(binding = 1) readonly buffer WeightScales { float16_t weight_scales[]; };
+layout(binding = 2) readonly buffer Inputs { ivec4 inputs[]; };
+layout(binding = 3) readonly buffer InputScales { InputScale input_scales[]; };
+layout(binding = 4) writeonly buffer Outputs { float outputs[]; };
+layout(push_constant) uniform Matrix {
+    uint first_block;
+    uint blocks_per_row;
+    uint row_count;
+};
+
+spirv_instruction(extensions = ["SPV_KHR_integer_dot_product"], capabilities = [6018, 6019], id = 4450)
+int signed_dot_of_packed_bytes(int left, int right, spirv_literal int packed_format);
+
+int dot_sixteen(uvec4 packed_weights, ivec4 values) {
+    const ivec4 signed_weights = ivec4(packed_weights);
+    return signed_dot_of_packed_bytes(signed_weights.x, values.x, 0) + signed_dot_of_packed_bytes(signed_weights.y, values.y, 0) +
+           signed_dot_of_packed_bytes(signed_weights.z, values.z, 0) + signed_dot_of_packed_bytes(signed_weights.w, values.w, 0);
+}
+
+void main() {
+    const uint invocation = gl_GlobalInvocationID.x;
+    const uint lane = invocation % LANES;
+    const uint first = first_block + (invocation - lane) * ROWS * blocks_per_row + lane;
+    float sums[TOKENS][ROWS];
+    [[unroll]] for (uint token = 0; token < TOKENS; ++token) {
+        [[unroll]] for (uint row = 0; row < ROWS; ++row) sums[token][row] = 0;
+    }
+    for (uint block = 0; block < blocks_per_row; ++block) {
+        uvec4 row_weights[ROWS];
+        float row_scales[ROWS];
+        [[unroll]] for (uint row = 0; row < ROWS; ++row) {
+            const uint index = first + (block * ROWS + row) * LANES;
+            row_weights[row] = weights[index];
+            row_scales[row] = float(weight_scales[index]);
+        }
+        [[unroll]] for (uint token = 0; token < TOKENS; ++token) {
+            const uint input_index = block * TOKENS + token;
+            const ivec4 front = inputs[input_index * 2];
+            const ivec4 back = inputs[input_index * 2 + 1];
+            const InputScale input_scale = input_scales[input_index];
+            [[unroll]] for (uint row = 0; row < ROWS; ++row) {
+                const int products = input_scale.offset + dot_sixteen(row_weights[row] & 0x0f0f0f0fu, front) +
+                                     dot_sixteen((row_weights[row] >> 4) & 0x0f0f0f0fu, back);
+                sums[token][row] = fma(float(products), row_scales[row] * input_scale.scale, sums[token][row]);
+            }
+        }
+    }
+    [[unroll]] for (uint token = 0; token < TOKENS; ++token) {
+        [[unroll]] for (uint row = 0; row < ROWS; ++row) {
+            outputs[token * row_count + invocation * ROWS + row] = sums[token][row];
+        }
+    }
+}

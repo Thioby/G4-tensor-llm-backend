@@ -67,3 +67,19 @@ adb push bench/prompts/. /data/local/tmp/g4bench/prompts/
 ```
 
 `model.safetensors` pochodzi z `google/gemma-4-E4B-it-assistant` (dla QAT: `google/gemma-4-E4B-it-qat-q4_0-unquantized-assistant`). GGUF draftera z `ggml-org` nie zawiera centroidów i się nie nadaje.
+
+## Test GPU: shader `Q4_0` na Vulkanie
+
+[shaders/multiply_q4.comp](../shaders/multiply_q4.comp) i [bench/gpu_kernel_speed.cpp](../bench/gpu_kernel_speed.cpp), 530 MB losowych wag, bariera po każdej macierzy, wyniki zgodne z CPU (błąd względny ≤ 2,4·10⁻⁷). Surowe dane: [benchmarks/gpu-kernel-speed.json](../benchmarks/gpu-kernel-speed.json).
+
+| Tokenów naraz | Mali-G715, 2 wiersze na wątek | CPU, X4 + 3× A720 |
+| --- | --- | --- |
+| 1 | 29,8 GB/s | 27,5 GB/s |
+| 4 | 30,5 GB/s | 24,3 GB/s |
+| 8 | 30,4 GB/s | 16,1 GB/s |
+| 16 | 8,8 GB/s | nie mierzono |
+
+- 3 minuty bez przerwy z 4 tokenami: 30,1 → 29,5 GB/s. Kolejna minuta z 8 tokenami: 30,1 GB/s. Obudowa doszła do 37,4 °C bez dławienia.
+- Osiem tokenów kosztuje tyle co jeden, więc na GPU opłacają się pełne drafty po 7 tokenów.
+- 16 tokenów w tym shaderze jest gorsze niż dwa razy po 8. Szybszy prefill wymaga innego shadera; sterownik ma `VK_KHR_cooperative_matrix`, jeszcze niesprawdzone.
+- To sam kernel. Uwaga, normalizacje, warstwa wyjściowa i drafter na GPU nie są napisane.
