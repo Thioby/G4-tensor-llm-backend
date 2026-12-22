@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <iostream>
 #include <string>
 
 namespace {
@@ -19,6 +20,37 @@ std::string contents_of(const std::string& path) {
         std::fclose(file);
     }
     return text;
+}
+
+struct Call {
+    std::string name;
+    std::string system;
+    std::string message_json;
+    std::string schema;
+    int longest_answer = 0;
+};
+
+Call call_in(const std::string& directory, const std::string& name) {
+    const std::string path = directory + "/" + name;
+    return {name, contents_of(path + ".system.txt"), contents_of(path + ".message.json"),
+            contents_of(path + ".schema.json"), std::atoi(contents_of(path + ".limit").c_str())};
+}
+
+bool read_call(std::istream& input, Call* call) {
+    size_t system_size = 0;
+    size_t message_size = 0;
+    size_t schema_size = 0;
+    if (!(input >> call->name >> call->longest_answer >> system_size >> message_size >> schema_size)) return false;
+    input.get();
+    const auto text_of = [&](size_t size) {
+        std::string text(size, '\0');
+        input.read(text.data(), static_cast<std::streamsize>(size));
+        return text;
+    };
+    call->system = text_of(system_size);
+    call->message_json = text_of(message_size);
+    call->schema = text_of(schema_size);
+    return static_cast<bool>(input);
 }
 
 double seconds_since(Clock::time_point start) { return std::chrono::duration<double>(Clock::now() - start).count(); }
@@ -52,13 +84,7 @@ LiteRtLmEngine* create_engine(const char* model, const char* cache, int context,
     return engine;
 }
 
-void answer(LiteRtLmEngine* engine, const std::string& directory, const std::string& name) {
-    const std::string path = directory + "/" + name;
-    const std::string system = contents_of(path + ".system.txt");
-    const std::string message = contents_of(path + ".message.json");
-    const std::string schema = contents_of(path + ".schema.json");
-    const int limit = std::atoi(contents_of(path + ".limit").c_str());
-
+void answer(LiteRtLmEngine* engine, const Call& call) {
     const auto started = Clock::now();
     LiteRtLmSamplerParams* sampler = nullptr;
     require_ok(litert_lm_sampler_params_create(kLiteRtLmSamplerTypeTopP, &sampler), "sampler_params_create");
@@ -68,26 +94,26 @@ void answer(LiteRtLmEngine* engine, const std::string& directory, const std::str
     LiteRtLmSessionConfig* session = nullptr;
     require_ok(litert_lm_session_config_create(&session), "session_config_create");
     require_ok(litert_lm_session_config_set_sampler_params(session, sampler), "set_sampler_params");
-    require_ok(litert_lm_session_config_set_max_output_tokens(session, limit), "set_max_output_tokens");
+    require_ok(litert_lm_session_config_set_max_output_tokens(session, call.longest_answer), "set_max_output_tokens");
     LiteRtLmConversationConfig* config = nullptr;
     require_ok(litert_lm_conversation_config_create(&config), "conversation_config_create");
     require_ok(litert_lm_conversation_config_set_session_config(config, session), "set_session_config");
-    require_ok(litert_lm_conversation_config_set_system_message(config, system.c_str()), "set_system_message");
+    require_ok(litert_lm_conversation_config_set_system_message(config, call.system.c_str()), "set_system_message");
     LiteRtLmConversationOptionalArgs* limits = nullptr;
     require_ok(litert_lm_conversation_optional_args_create(&limits), "optional_args_create");
-    if (!schema.empty()) {
+    if (!call.schema.empty()) {
         require_ok(litert_lm_conversation_config_set_constraint_provider(
                        config, kLiteRtLmConstraintProviderTypeLlGuidance),
                    "set_constraint_provider");
         require_ok(litert_lm_conversation_optional_args_set_constraint(limits, kLiteRtLmConstraintTypeJsonSchema,
-                                                                       schema.c_str()),
+                                                                       call.schema.c_str()),
                    "set_constraint");
     }
     LiteRtLmConversation* conversation = nullptr;
     require_ok(litert_lm_conversation_create(engine, config, &conversation), "conversation_create");
     const double opened = seconds_since(started);
     LiteRtLmJsonResponse* response = nullptr;
-    require_ok(litert_lm_conversation_send_message(conversation, message.c_str(), nullptr, limits, &response),
+    require_ok(litert_lm_conversation_send_message(conversation, call.message_json.c_str(), nullptr, limits, &response),
                "send_message");
     const double finished = seconds_since(started);
 
@@ -116,7 +142,7 @@ void answer(LiteRtLmEngine* engine, const std::string& directory, const std::str
     litert_lm_json_response_get_string(response, &text);
     std::printf("{\"call\":\"%s\",\"opened_s\":%.3f,\"first_token_s\":%.3f,\"total_s\":%.3f,\"read_tokens\":%zu,"
                 "\"read_tok_per_s\":%.1f,\"written_tokens\":%zu,\"written_tok_per_s\":%.1f,\"response\":%s}\n",
-                name.c_str(), opened, opened + first_token, finished, read, read_speed, written, write_speed, text);
+                call.name.c_str(), opened, opened + first_token, finished, read, read_speed, written, write_speed, text);
     std::fflush(stdout);
 
     litert_lm_benchmark_info_delete(info);
@@ -131,15 +157,18 @@ void answer(LiteRtLmEngine* engine, const std::string& directory, const std::str
 }
 
 int main(int argc, char** argv) {
-    if (argc < 7) {
-        std::fprintf(stderr, "usage: litertlm_calls MODEL CACHE_DIR CONTEXT ACTIVATION CALLS_DIR CALL...\n");
+    if (argc != 5 && argc < 7) {
+        std::fprintf(stderr, "usage: litertlm_calls MODEL CACHE_DIR CONTEXT ACTIVATION [CALLS_DIR CALL...]\n");
         return 2;
     }
     litert_lm_set_min_log_level(kLiteRtLmLogSeverityError);
     const auto started = Clock::now();
     LiteRtLmEngine* engine = create_engine(argv[1], argv[2], std::atoi(argv[3]), std::atoi(argv[4]));
     std::fprintf(stderr, "ready in %.1f s\n", seconds_since(started));
-    for (int index = 6; index < argc; ++index) answer(engine, argv[5], argv[index]);
+    if (argc == 5) {
+        for (Call call; read_call(std::cin, &call);) answer(engine, call);
+    }
+    for (int index = 6; index < argc; ++index) answer(engine, call_in(argv[5], argv[index]));
     litert_lm_engine_delete(engine);
     return 0;
 }
