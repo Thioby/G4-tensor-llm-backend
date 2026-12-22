@@ -74,7 +74,7 @@ Flaga `--gpu`. Wszystkie warstwy transformera liczy Mali-G715; na CPU zostają o
 
 | | 256 tokenów, biegi 1 / 2 / 3 | 1500 tokenów ciągiem | Prefill 512 | Szczyt: rdzenie / obudowa (256) |
 | --- | --- | --- | --- | --- |
-| **Nasz silnik, GPU + drafter** | **21,1 / 20,9 / 20,9** | **20,4** | 109–113 | 87 / 35,8 °C |
+| **Nasz silnik, GPU + drafter** | **21,1 / 20,9 / 20,9** | **20,4** | **202–209** | 87 / 35,8 °C |
 | Nasz silnik, CPU + drafter | 17,4 / 16,8 / 16,6 | 13,1 | 57–66 | 91 / 37,1 °C |
 | LiteRT-LM GPU, spekulacja | 11,9 / 13,4 / 13,5 | 13,3 | 255–309 | 74 / 33,7 °C |
 
@@ -99,8 +99,35 @@ Przebieg GPU na 2 / 8 tokenów: 84 / 95 ms (pomiar przed ostatnią zmianą uwagi
 ### Ograniczenia
 
 - Wagi leżą w pamięci GPU (~2,3 GB), której system nie może zwolnić tak jak stron pliku GGUF. Strony pliku zwalniamy po skopiowaniu.
-- Prefill jest ~2,5× wolniejszy od LiteRT. Wsad ma najwyżej 8 tokenów, a shader na 16 zwalnia; potrzebny jest osobny.
+- Prefill jest nadal ~1,2–1,5× wolniejszy od LiteRT (pomiar LiteRT z 16 grudnia).
 - Czuwające wątki zużywają energię; poboru prądu nie mierzono.
+
+### Czytanie promptu
+
+Prompt nie jest ograniczony pamięcią, tylko obliczeniami, więc ma osobny shader [multiply_prompt.comp](../shaders/multiply_prompt.comp) na macierzach kooperacyjnych int8 (4×16×16, `VK_KHR_cooperative_matrix`), po 64 lub 32 tokeny. Wyniki: [g4-gpu-prefill.json](../benchmarks/compare/g4-gpu-prefill.json).
+
+| Zmiana | Prefill 512 |
+| --- | --- |
+| Paczki po 8, shader dekodowania | 109–121 tok/s |
+| Paczki po 64, macierze kooperacyjne; ostatnia warstwa liczy tylko klucze i wartości | 178–180 |
+| CPU przygotowuje następną paczkę w trakcie pracy GPU, niepełne paczki dopełniane | **202–209** (1000 tokenów: 208) |
+
+Sam kernel, 18 macierzy 10240 × 2560:
+
+| Wariant | GMAC/s |
+| --- | --- |
+| Shader dekodowania, 8 tokenów (30 GB/s) | ~430 |
+| Bez macierzy, 64 tokeny | 570 |
+| Macierze int8, skale i przesunięcia po jednym elemencie | 407 |
+| **Macierze int8, wagi ze znakiem, skale czwórkami** | **668** |
+| Macierze int8 bez skal i rozpakowania (sufit, błędny wynik) | ~960 |
+| Macierze FP16 16×32×32 | 104, wynik błędny, porzucone |
+
+- Skala na każdy blok 32 wag kosztuje ~30% sufitu. Tego nie da się usunąć bez zmiany kwantyzacji.
+- Shader zakłada, który wątek trzyma które elementy macierzy. Silnik sprawdza to przy starcie i przy innym układzie wraca do paczek po 8. Tej ścieżki awaryjnej nie dało się sprawdzić na innym urządzeniu.
+- `glslang` 16.7 generuje niepoprawny SPIR-V, gdy macierz `const` czyta się stałym indeksem, a kompilator Mali się wtedy zawiesza. Nowe shadery trzeba sprawdzać `spirv-val`.
+- Do budowania potrzebny jest `glslang` (`brew install glslang`); `glslc` z NDK nie zna macierzy kooperacyjnych.
+- Zgodność: paczki po 8 i 64 dają te same tokeny dla promptów 42–241 (12 tokenów), także na końcu kontekstu. Spekulacja zgodna na 4 promptach po prefillu 300. Przy 512 i 300 tokenach angielskiego wynik rozchodzi się na prawie równych kandydatach (różnica 0,07–0,4).
 
 ## Test GPU: shader `Q4_0` na Vulkanie
 
