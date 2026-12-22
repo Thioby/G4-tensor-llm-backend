@@ -1,5 +1,6 @@
 #pragma once
 
+#include "activations.hpp"
 #include "gemma4_layer.hpp"
 #include "gpu.hpp"
 #include "worker_pool.hpp"
@@ -17,11 +18,14 @@ public:
 
     bool load(const Gemma4Shape& shape, const std::vector<Gemma4Layer>& layers, WorkerPool& pool, std::string* problem);
 
+    uint32_t prompt_tokens_to_read(uint32_t remaining) const;
+
     float* stream_of(uint32_t token) const { return stream_.floats() + static_cast<size_t>(token) * shape_.width; }
     float* layer_inputs_of(uint32_t token) const;
     void set_rotation(bool sliding, uint32_t token, const RotationTable& table);
 
-    bool run(uint32_t position, uint32_t token_count, uint32_t layer_count, WorkerPool& pool);
+    bool start(uint32_t position, uint32_t token_count, uint32_t layer_count);
+    bool wait_until_finished(WorkerPool& pool);
     void copy_memory(uint32_t layer, uint32_t position, uint32_t token_count, AttentionMemory& memory) const;
     double seconds_in(Phase phase) const { return phase_seconds_[static_cast<size_t>(phase)]; }
 
@@ -69,6 +73,7 @@ private:
     };
 
     bool build_programs();
+    bool build_prompt_programs();
     bool upload(const Tensor& tensor, Matrix* matrix, WorkerPool& pool);
     bool upload(const Tensor& tensor, GpuBuffer* buffer);
 
@@ -79,6 +84,7 @@ private:
                            uint32_t factor_offset);
     void quantize_with(const GpuBuffer& values, uint32_t columns, VkDeviceAddress factors, uint32_t factor_stride,
                        uint32_t factor_offset);
+    void prepare_heads(const Layer& layer, uint32_t position);
     void attend(const Layer& layer, uint32_t position);
     void keep_clocks_high_until_finished(WorkerPool& pool);
     void finish(Phase phase);
@@ -89,6 +95,10 @@ private:
     std::array<GpuProgram, kMostTokens / 2> multiply_;
     std::array<GpuProgram, kMostTokens / 2> multiply_in_four_;
     std::array<GpuProgram, kMostTokens / 2> multiply_in_sixteen_;
+    std::array<GpuProgram, 2> multiply_prompt_;
+    GpuProgram add_to_stream_prompt_;
+    GpuProgram quantize_prompt_;
+    bool reads_prompt_in_matrices_ = false;
     GpuProgram add_to_stream_;
     GpuProgram quantize_;
     GpuProgram prepare_heads_;

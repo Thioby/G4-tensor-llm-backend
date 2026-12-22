@@ -1,0 +1,20 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#include "buffers.glsl"
+
+layout(local_size_x = LANES) in;
+
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer Places { int at[]; };
+
+layout(push_constant) uniform Work {
+    Places numbered;
+    Places held;
+};
+
+void main() {
+    coopmat<int, gl_ScopeSubgroup, 4, 16, gl_MatrixUseAccumulator> matrix;
+    coopMatLoad(matrix, numbered.at, 0, 16, gl_CooperativeMatrixLayoutRowMajor);
+    for (uint element = 0; element < 4; ++element) held.at[gl_SubgroupInvocationID * 4 + element] = matrix[element];
+}

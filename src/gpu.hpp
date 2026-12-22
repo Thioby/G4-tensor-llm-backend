@@ -32,6 +32,8 @@ public:
     bool allocate(uint64_t bytes, GpuBuffer* buffer);
     bool build(const uint32_t* code, size_t code_bytes, GpuProgram* program);
 
+    bool multiplies_matrices() const { return multiplies_matrices_; }
+
     void start_recording();
     template <typename Work>
     void dispatch(const GpuProgram& program, const Work& work, uint32_t x, uint32_t y = 1, uint32_t z = 1) {
@@ -70,6 +72,7 @@ private:
     std::vector<uint64_t> mark_values_;
     uint32_t mark_count_ = 0;
     double seconds_per_tick_ = 0;
+    bool multiplies_matrices_ = false;
 };
 
 }

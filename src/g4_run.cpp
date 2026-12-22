@@ -22,7 +22,7 @@ struct Options {
     std::string drafter_path;
     uint32_t draft_tokens = 7;
     float draft_chance = -1.0f;
-    uint32_t prefill_batch = g4::kMostTokensAtOnce;
+    uint32_t prefill_batch = g4::kMostPromptTokensAtOnce;
     std::vector<uint32_t> prompt = {2};
     uint32_t prefill_tokens = 0;
     uint32_t generate = 32;
@@ -99,7 +99,7 @@ Options parse(int argc, char** argv) {
         std::fprintf(stderr, "usage: g4_run --model FILE [--drafter FILE] [--tokens 2,105,...] [--generate N]\n");
         std::exit(2);
     }
-    options.prefill_batch = std::clamp(options.prefill_batch, 1u, g4::kMostTokensAtOnce);
+    options.prefill_batch = std::clamp(options.prefill_batch, 1u, g4::kMostPromptTokensAtOnce);
     options.draft_tokens = std::min(options.draft_tokens, g4::kMostTokensAtOnce - 1);
     const size_t written_tokens = options.prompt.size();
     while (written_tokens > 1 && options.prompt.size() < options.prefill_tokens) {
@@ -172,14 +172,21 @@ int main(int argc, char** argv) {
         return 1;
     }
     if (options.draft_chance < 0) options.draft_chance = options.gpu ? 0.35f : 0.55f;
-    options.prefill_batch = std::min(options.prefill_batch, model.most_tokens_at_once());
     options.draft_tokens = std::min(options.draft_tokens, model.most_tokens_at_once() - 1);
+
+    const std::pair<const char*, g4::Phase> phases[] = {
+        {"layer_inputs", g4::Phase::LayerInputs},       {"attention_weights", g4::Phase::AttentionWeights},
+        {"attention", g4::Phase::Attention},            {"feed_forward", g4::Phase::FeedForward},
+        {"layer_embedding", g4::Phase::LayerEmbedding}, {"output", g4::Phase::Output},
+    };
+    const auto print_phases = [&](double share) {
+        for (const auto& [name, phase] : phases) std::printf("\"%s\":%.2f,", name, model.seconds_in(phase) * 1000 / share);
+    };
 
     const auto prefill_started = Clock::now();
     const uint32_t remembered = static_cast<uint32_t>(options.prompt.size()) - 1;
-    for (uint32_t start = 0; start < remembered; start += options.prefill_batch) {
-        model.remember(options.prompt.data() + start, std::min(options.prefill_batch, remembered - start), pool);
-    }
+    model.read_prompt_in_batches_of(options.prefill_batch);
+    model.remember(options.prompt.data(), remembered, pool);
     model.read(&options.prompt.back(), 1, pool);
     const double prefill_seconds = seconds_since(prefill_started);
 
@@ -200,6 +207,9 @@ int main(int argc, char** argv) {
         }
         generated.push_back(next.token);
     };
+    std::printf("{\"prefill_ms_per_token\":{");
+    print_phases(options.prompt.size());
+    std::printf("\"all\":%.2f},", prefill_seconds * 1000 / options.prompt.size());
     model.forget_phase_times();
     const auto decode_started = Clock::now();
     take(0);
@@ -234,26 +244,19 @@ int main(int argc, char** argv) {
     for (uint32_t passes : passes_by_accepted) pass_count += passes;
     const double gigabytes_per_pass = static_cast<double>(model.weight_bytes_read_per_pass()) / 1e9;
 
-    std::printf("{\"engine\":\"g4\",\"threads\":%zu,\"prefill_tokens\":%zu,\"prefill_tok_per_s\":%.2f,"
+    std::printf("\"engine\":\"g4\",\"threads\":%zu,\"prefill_tokens\":%zu,\"prefill_tok_per_s\":%.2f,"
                 "\"decode_tokens\":%u,\"decode_tok_per_s\":%.2f,\"output_candidates\":%u,\"tile_kb\":%u,\"weights_gb_per_pass\":%.3f,"
                 "\"decode_gb_per_s\":%.2f,\"rss_mb\":%ld,",
                 pool.thread_count(), options.prompt.size(), prefill_rate, static_cast<uint32_t>(generated.size()), decode_rate,
                 options.output_candidates, options.tile_kilobytes, gigabytes_per_pass, gigabytes_per_pass * pass_count / decode_seconds, resident_megabytes());
 
-    const std::pair<const char*, g4::Phase> phases[] = {
-        {"layer_inputs", g4::Phase::LayerInputs},       {"attention_weights", g4::Phase::AttentionWeights},
-        {"attention", g4::Phase::Attention},            {"feed_forward", g4::Phase::FeedForward},
-        {"layer_embedding", g4::Phase::LayerEmbedding}, {"output", g4::Phase::Output},
-    };
     std::printf("\"passes\":%u,\"drafted\":%u,\"passes_by_accepted\":[", pass_count, drafted_count);
     for (uint32_t accepted = 0; accepted <= (drafts ? options.draft_tokens : 0); ++accepted) {
         std::printf("%s%u", accepted ? "," : "", passes_by_accepted[accepted]);
     }
     std::printf("],");
     std::printf("\"ms_per_pass\":{");
-    for (const auto& [name, phase] : phases) {
-        std::printf("\"%s\":%.2f,", name, model.seconds_in(phase) * 1000 / pass_count);
-    }
+    print_phases(pass_count);
     std::printf("\"draft\":%.2f,", draft_seconds * 1000 / pass_count);
     std::printf("\"all\":%.2f},\"generated\":[", decode_seconds * 1000 / pass_count);
     for (size_t index = 0; index < generated.size(); ++index) {

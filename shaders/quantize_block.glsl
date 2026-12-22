@@ -2,7 +2,21 @@ int packed_bytes(ivec4 values) {
     return (values.x & 255) | (values.y & 255) << 8 | (values.z & 255) << 16 | values.w << 24;
 }
 
-void store_quantized_block(PackedInputs inputs, InputScales input_scales, uint place, vec4 values[VECTORS_PER_BLOCK]) {
+#ifdef FOR_PROMPT
+#define QuantizedScales Floats
+void store_scale(QuantizedScales input_scales, uint place, float scale, int sum) {
+    const uint token = place % 16;
+    input_scales.at[place - token + token % 4 * 4 + token / 4] = scale;
+}
+#else
+#define QuantizedScales InputScales
+void store_scale(QuantizedScales input_scales, uint place, float scale, int sum) {
+    input_scales.at[place].scale = scale;
+    input_scales.at[place].offset = -8 * sum;
+}
+#endif
+
+void store_quantized_block(PackedInputs inputs, QuantizedScales input_scales, uint place, vec4 values[VECTORS_PER_BLOCK]) {
     vec4 largest = vec4(0);
     [[unroll]] for (uint index = 0; index < VECTORS_PER_BLOCK; ++index) largest = max(largest, abs(values[index]));
     const float step_size = max(max(largest.x, largest.y), max(largest.z, largest.w)) / 127.0;
@@ -19,6 +33,5 @@ void store_quantized_block(PackedInputs inputs, InputScales input_scales, uint p
     }
     inputs.at[place * 2] = front;
     inputs.at[place * 2 + 1] = back;
-    input_scales.at[place].scale = step_size;
-    input_scales.at[place].offset = -8 * (sums.x + sums.y + sums.z + sums.w);
+    store_scale(input_scales, place, step_size, sums.x + sums.y + sums.z + sums.w);
 }

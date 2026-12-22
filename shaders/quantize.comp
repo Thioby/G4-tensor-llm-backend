@@ -9,7 +9,7 @@ layout(push_constant) uniform Work {
     Vectors values;
     Vectors factors;
     PackedInputs inputs;
-    InputScales input_scales;
+    QuantizedScales input_scales;
     uint token_count;
     uint block_count;
     uint factor_stride;

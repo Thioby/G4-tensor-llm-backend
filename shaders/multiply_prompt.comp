@@ -1,0 +1,72 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#include "buffers.glsl"
+
+#define ROWS 2
+#define TOKENS_PER_PART 16
+#define MATRIX_ROWS 4
+#define MATRICES (LANES / MATRIX_ROWS)
+
+layout(local_size_x = LANES * TOKEN_PARTS) in;
+
+layout(push_constant) uniform Work {
+    PackedWeights weights;
+    Halves weight_scales;
+    PackedInputs inputs;
+    Vectors input_scales;
+    Floats outputs;
+    uint blocks_per_row;
+    uint row_count;
+};
+
+#define WEIGHTS coopmat<int8_t, gl_ScopeSubgroup, MATRIX_ROWS, 16, gl_MatrixUseA>
+#define INPUTS coopmat<int8_t, gl_ScopeSubgroup, 16, TOKENS_PER_PART, gl_MatrixUseB>
+#define PRODUCTS coopmat<int, gl_ScopeSubgroup, MATRIX_ROWS, TOKENS_PER_PART, gl_MatrixUseAccumulator>
+
+void main() {
+    const uint thread_row = gl_SubgroupInvocationID / 4;
+    const uint thread_token = gl_SubgroupInvocationID % 4;
+    const uint token_part = gl_SubgroupID;
+    const uint first = gl_WorkGroupID.x * LANES * ROWS * blocks_per_row;
+    vec4 sums[MATRICES][ROWS];
+    [[unroll]] for (uint matrix = 0; matrix < MATRICES; ++matrix) {
+        [[unroll]] for (uint row = 0; row < ROWS; ++row) sums[matrix][row] = vec4(0);
+    }
+    for (uint block = 0; block < blocks_per_row; ++block) {
+        const uint input_part = block * TOKEN_PARTS + token_part;
+        INPUTS front;
+        INPUTS back;
+        coopMatLoad(front, inputs.at, input_part * TOKENS_PER_PART * 2, 2, gl_CooperativeMatrixLayoutColumnMajor);
+        coopMatLoad(back, inputs.at, input_part * TOKENS_PER_PART * 2 + 1, 2, gl_CooperativeMatrixLayoutColumnMajor);
+        const vec4 token_scales = input_scales.at[input_part * 4 + thread_token];
+        [[unroll]] for (uint row = 0; row < ROWS; ++row) {
+            [[unroll]] for (uint matrix = 0; matrix < MATRICES; ++matrix) {
+                const uint index = first + (block * ROWS + row) * LANES + matrix * MATRIX_ROWS;
+                WEIGHTS low;
+                coopMatLoad(low, weights.at, index, 1, gl_CooperativeMatrixLayoutRowMajor);
+                WEIGHTS high = low;
+                const u8vec4 both = u8vec4(uint8_t(low[0]), uint8_t(low[1]), uint8_t(low[2]), uint8_t(low[3]));
+                const i8vec4 signed_low = i8vec4(both & uint8_t(15)) - int8_t(8);
+                const i8vec4 signed_high = i8vec4(both >> uint8_t(4)) - int8_t(8);
+                [[unroll]] for (uint element = 0; element < 4; ++element) {
+                    low[element] = signed_low[element];
+                    high[element] = signed_high[element];
+                }
+                PRODUCTS products = coopMatMulAdd(high, back, coopMatMulAdd(low, front, PRODUCTS(0)));
+                const vec4 exact = vec4(ivec4(products[0], products[1], products[2], products[3]));
+                sums[matrix][row] = fma(exact, token_scales * float(weight_scales.at[index + thread_row]), sums[matrix][row]);
+            }
+        }
+    }
+    [[unroll]] for (uint matrix = 0; matrix < MATRICES; ++matrix) {
+        [[unroll]] for (uint row = 0; row < ROWS; ++row) {
+            const uint output_row = (gl_WorkGroupID.x * LANES + matrix * MATRIX_ROWS + thread_row) * ROWS + row;
+            [[unroll]] for (uint element = 0; element < 4; ++element) {
+                const uint token = token_part * TOKENS_PER_PART + thread_token + element * 4;
+                outputs.at[token * row_count + output_row] = sums[matrix][row][element];
+            }
+        }
+    }
+}

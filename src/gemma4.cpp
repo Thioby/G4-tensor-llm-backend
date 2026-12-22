@@ -35,6 +35,11 @@ void keep_better(NextToken& best, uint32_t token, float logit) {
     }
 }
 
+void stop_because_gpu_failed() {
+    std::fprintf(stderr, "GPU stopped responding\n");
+    std::abort();
+}
+
 }
 
 bool Gemma4::load(const GgufFile& file, uint32_t context_tokens, std::string* problem) {
@@ -144,11 +149,11 @@ bool Gemma4::load(const GgufFile& file, uint32_t context_tokens, std::string* pr
 
     const uint32_t widest_head_block = head_count_ * full_head_width_;
     const uint32_t layer_inputs_width = layer_count * layer_input_width_;
-    stream_.make_room_for(width_);
+    stream_.make_room_for(width_, kMostPromptTokensAtOnce);
     normalized_.make_room_for(width_);
     after_attention_.make_room_for(width_);
     projected_.make_room_for(width_);
-    stream_pairs_.make_room_for(width_);
+    stream_pairs_.make_room_for(width_, kMostPromptTokensAtOnce);
     queries_.make_room_for(widest_head_block);
     attended_.make_room_for(widest_head_block);
     fresh_keys_.make_room_for(memory_head_count_ * full_head_width_);
@@ -156,8 +161,8 @@ bool Gemma4::load(const GgufFile& file, uint32_t context_tokens, std::string* pr
     gated_.make_room_for(feed_forward_width_);
     raised_.make_room_for(feed_forward_width_);
     layer_gate_.make_room_for(layer_input_width_);
-    layer_inputs_.make_room_for(layer_inputs_width);
-    layer_projection_.make_room_for(layer_inputs_width);
+    layer_inputs_.make_room_for(layer_inputs_width, kMostPromptTokensAtOnce);
+    layer_projection_.make_room_for(layer_inputs_width, kMostPromptTokensAtOnce);
     scores_.make_room_for(head_count_ * tiles_covering(context_tokens, kHeadScoresAlignment) * kHeadScoresAlignment);
     for (TokenPair& pair : pairs_) pair.make_room_for(std::max(feed_forward_width_, widest_head_block));
     return true;
@@ -306,9 +311,39 @@ void Gemma4::charge_time_since_last_charge_to(Phase phase) {
     last_charge_ = now;
 }
 
+uint32_t Gemma4::next_prompt_batch(uint32_t remaining) const {
+    const uint32_t wanted = std::min(remaining, prompt_batch_);
+    return gpu_layers_ ? gpu_layers_->prompt_tokens_to_read(wanted) : std::min(wanted, kMostTokensAtOnce);
+}
+
 void Gemma4::remember(const uint32_t* tokens, uint32_t token_count, WorkerPool& pool) {
-    run_layers(tokens, token_count, layers_with_memory_, pool);
-    position_ += token_count;
+    if (gpu_layers_) {
+        remember_on_gpu(tokens, token_count, pool);
+        return;
+    }
+    for (uint32_t start = 0; start < token_count; start += token_count_) {
+        run_layers(tokens + start, next_prompt_batch(token_count - start), layers_with_memory_, pool);
+        position_ += token_count_;
+    }
+}
+
+void Gemma4::remember_on_gpu(const uint32_t* tokens, uint32_t token_count, WorkerPool& pool) {
+    if (token_count == 0) return;
+    last_charge_ = std::chrono::steady_clock::now();
+    token_count_ = next_prompt_batch(token_count);
+    prepare_layer_inputs(tokens, pool);
+    for (uint32_t start = 0; start < token_count;) {
+        const uint32_t running = token_count_;
+        const uint32_t running_position = position_;
+        start_layers_on_gpu(layers_with_memory_, pool);
+        start += running;
+        position_ += running;
+        if (start < token_count) {
+            token_count_ = next_prompt_batch(token_count - start);
+            prepare_layer_inputs(tokens + start, pool);
+        }
+        finish_layers_on_gpu(running_position, running, pool);
+    }
 }
 
 void Gemma4::read(const uint32_t* tokens, uint32_t token_count, WorkerPool& pool) {
@@ -453,7 +488,7 @@ void Gemma4::run_layer_embedding(const Layer& layer, uint32_t index, WorkerPool&
     charge_time_since_last_charge_to(Phase::LayerEmbedding);
 }
 
-void Gemma4::run_layers_on_gpu(uint32_t layer_count, WorkerPool& pool) {
+void Gemma4::start_layers_on_gpu(uint32_t layer_count, WorkerPool& pool) {
     pool.for_each_tile(token_count_, [&](uint32_t token) {
         std::copy_n(stream_.of(token), width_, gpu_layers_->stream_of(token));
         std::copy_n(layer_inputs_.of(token), layer_inputs_.width(), gpu_layers_->layer_inputs_of(token));
@@ -461,20 +496,18 @@ void Gemma4::run_layers_on_gpu(uint32_t layer_count, WorkerPool& pool) {
         gpu_layers_->set_rotation(false, token, full_rotations_[token]);
     });
     charge_time_since_last_charge_to(Phase::LayerInputs);
-    if (!gpu_layers_->run(position_, token_count_, layer_count, pool)) {
-        std::fprintf(stderr, "GPU stopped responding\n");
-        std::abort();
-    }
+    if (!gpu_layers_->start(position_, token_count_, layer_count)) stop_because_gpu_failed();
+}
+
+void Gemma4::finish_layers_on_gpu(uint32_t position, uint32_t token_count, WorkerPool& pool) {
+    if (!gpu_layers_->wait_until_finished(pool)) stop_because_gpu_failed();
     for (Phase phase : {Phase::AttentionWeights, Phase::Attention, Phase::FeedForward, Phase::LayerEmbedding}) {
         phase_seconds_[static_cast<size_t>(phase)] += gpu_layers_->seconds_in(phase);
     }
     last_charge_ = std::chrono::steady_clock::now();
     for (uint32_t index = layers_with_memory_ - 2; index < layers_with_memory_; ++index) {
-        gpu_layers_->copy_memory(index, position_, token_count_, layers_[index].memory);
+        gpu_layers_->copy_memory(index, position, token_count, layers_[index].memory);
     }
-    pool.for_each_tile(token_count_, [&](uint32_t token) {
-        std::copy_n(gpu_layers_->stream_of(token), width_, stream_.of(token));
-    });
 }
 
 void Gemma4::run_layers(const uint32_t* tokens, uint32_t token_count, uint32_t layer_count, WorkerPool& pool) {
@@ -483,7 +516,11 @@ void Gemma4::run_layers(const uint32_t* tokens, uint32_t token_count, uint32_t l
     prepare_layer_inputs(tokens, pool);
     charge_time_since_last_charge_to(Phase::LayerInputs);
     if (gpu_layers_) {
-        run_layers_on_gpu(layer_count, pool);
+        start_layers_on_gpu(layer_count, pool);
+        finish_layers_on_gpu(position_, token_count_, pool);
+        pool.for_each_tile(token_count_, [&](uint32_t token) {
+            std::copy_n(gpu_layers_->stream_of(token), width_, stream_.of(token));
+        });
         return;
     }
     for (uint32_t index = 0; index < layer_count; ++index) {

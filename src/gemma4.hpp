@@ -9,6 +9,7 @@
 #include "output_shortlist.hpp"
 #include "worker_pool.hpp"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -48,6 +49,7 @@ public:
     void shortlist_output_rows(uint32_t candidates, WorkerPool& pool);
     uint32_t rank_in_output_shortlist(uint32_t index, uint32_t token) const { return output_shortlist_.rank_of(index, token); }
 
+    void read_prompt_in_batches_of(uint32_t tokens) { prompt_batch_ = tokens; }
     void read_weights_in_tiles_of(uint32_t bytes) { tile_bytes_ = bytes; }
     uint64_t weight_bytes_read_per_pass() const { return weight_bytes_read_per_pass_; }
     double seconds_in(Phase phase) const { return phase_seconds_[static_cast<size_t>(phase)]; }
@@ -67,7 +69,10 @@ private:
     void multiply(std::initializer_list<Product> products, WorkerPool& pool);
 
     void run_layers(const uint32_t* tokens, uint32_t token_count, uint32_t layer_count, WorkerPool& pool);
-    void run_layers_on_gpu(uint32_t layer_count, WorkerPool& pool);
+    uint32_t next_prompt_batch(uint32_t remaining) const;
+    void remember_on_gpu(const uint32_t* tokens, uint32_t token_count, WorkerPool& pool);
+    void start_layers_on_gpu(uint32_t layer_count, WorkerPool& pool);
+    void finish_layers_on_gpu(uint32_t position, uint32_t token_count, WorkerPool& pool);
     void run_attention(Layer& layer, WorkerPool& pool);
     void run_feed_forward(const Layer& layer, WorkerPool& pool);
     void run_layer_embedding(const Layer& layer, uint32_t index, WorkerPool& pool);
@@ -98,6 +103,7 @@ private:
     uint32_t position_ = 0;
     uint32_t token_count_ = 0;
     uint32_t layers_with_memory_ = 0;
+    uint32_t prompt_batch_ = kMostPromptTokensAtOnce;
     uint32_t tile_bytes_ = 64 * 1024;
     float epsilon_ = 1e-6f;
     float full_frequency_base_ = 1000000.0f;
@@ -121,8 +127,8 @@ private:
     PerToken<float> layer_projection_;
     PerToken<uint16_t> stream_pairs_;
     PerToken<float> scores_;
-    std::array<RotationTable, kMostTokensAtOnce> full_rotations_;
-    std::array<RotationTable, kMostTokensAtOnce> sliding_rotations_;
+    std::array<RotationTable, kMostPromptTokensAtOnce> full_rotations_;
+    std::array<RotationTable, kMostPromptTokensAtOnce> sliding_rotations_;
     std::array<TokenPair, kMostTokensAtOnce / 2> pairs_;
     std::array<NextToken, kMostTokensAtOnce> next_;
     uint32_t chosen_count_ = 0;

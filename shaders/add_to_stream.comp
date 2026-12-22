@@ -14,7 +14,7 @@ layout(push_constant) uniform Work {
     Vectors result;
     Vectors result_norm;
     PackedInputs inputs;
-    InputScales input_scales;
+    QuantizedScales input_scales;
     uint token_count;
     float scale;
     float epsilon;

@@ -1,5 +1,8 @@
 #include "gpu.hpp"
 
+#include <algorithm>
+#include <cstring>
+
 namespace g4 {
 
 namespace {
@@ -8,6 +11,16 @@ bool succeeded(VkResult result, const char* step, std::string* problem) {
     if (result == VK_SUCCESS) return true;
     *problem = std::string(step) + " failed with " + std::to_string(result);
     return false;
+}
+
+bool offers_cooperative_matrices(VkPhysicalDevice device) {
+    uint32_t count = 0;
+    vkEnumerateDeviceExtensionProperties(device, nullptr, &count, nullptr);
+    std::vector<VkExtensionProperties> extensions(count);
+    vkEnumerateDeviceExtensionProperties(device, nullptr, &count, extensions.data());
+    return std::any_of(extensions.begin(), extensions.end(), [](const VkExtensionProperties& extension) {
+        return std::strcmp(extension.extensionName, VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME) == 0;
+    });
 }
 
 }
@@ -59,6 +72,16 @@ bool Gpu::open(std::string* problem) {
     features11.storageBuffer16BitAccess = VK_TRUE;
     VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
     features.pNext = &features11;
+    VkPhysicalDeviceCooperativeMatrixFeaturesKHR matrix_features{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COOPERATIVE_MATRIX_FEATURES_KHR};
+    const char* matrix_extension = VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME;
+    multiplies_matrices_ = offers_cooperative_matrices(physical_);
+    if (multiplies_matrices_) {
+        matrix_features.cooperativeMatrix = VK_TRUE;
+        features12.vulkanMemoryModel = VK_TRUE;
+        features12.storageBuffer8BitAccess = VK_TRUE;
+        features13.pNext = &matrix_features;
+    }
     features.features.shaderInt16 = VK_TRUE;
     features.features.shaderInt64 = VK_TRUE;
     const float priority = 1.0f;
@@ -67,6 +90,8 @@ bool Gpu::open(std::string* problem) {
     queue_info.pQueuePriorities = &priority;
     VkDeviceCreateInfo device_info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     device_info.pNext = &features;
+    device_info.enabledExtensionCount = multiplies_matrices_ ? 1 : 0;
+    device_info.ppEnabledExtensionNames = &matrix_extension;
     device_info.queueCreateInfoCount = 1;
     device_info.pQueueCreateInfos = &queue_info;
     if (!succeeded(vkCreateDevice(physical_, &device_info, nullptr, &device_), "vkCreateDevice", problem)) return false;

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <numeric>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -25,7 +26,10 @@ constexpr uint32_t kAttentionParts = 4;
 constexpr uint32_t kThreadsPerWorkgroup = 64;
 constexpr uint32_t kWatchers = 2;
 constexpr uint32_t kRelaxesBetweenChecks = 2000;
-constexpr uint32_t kSparePositions = 16;
+constexpr uint32_t kSparePositions = 32;
+constexpr uint32_t kFewestTokensWorth64 = 40;
+constexpr uint32_t kFewestTokensWorth32 = 24;
+constexpr uint32_t kMatrixElements = 64;
 
 const uint32_t kMultiply2[] = {
 #include "multiply_2.inc"
@@ -68,6 +72,21 @@ const uint32_t kAddToStream[] = {
 };
 const uint32_t kQuantize[] = {
 #include "quantize.inc"
+};
+const uint32_t kMultiplyPrompt2[] = {
+#include "multiply_prompt_2.inc"
+};
+const uint32_t kMultiplyPrompt4[] = {
+#include "multiply_prompt_4.inc"
+};
+const uint32_t kShowMatrixPlaces[] = {
+#include "show_matrix_places.inc"
+};
+const uint32_t kAddToStreamPrompt[] = {
+#include "add_to_stream_prompt.inc"
+};
+const uint32_t kQuantizePrompt[] = {
+#include "quantize_prompt.inc"
 };
 const uint32_t kPrepareHeads[] = {
 #include "prepare_heads.inc"
@@ -148,6 +167,17 @@ struct AttentionWork {
     uint32_t window;
 };
 
+struct PlacesWork {
+    VkDeviceAddress numbered;
+    VkDeviceAddress held;
+};
+
+uint32_t batch_that_fits(uint32_t token_count) {
+    if (token_count > 32) return 64;
+    if (token_count > GpuLayers::kMostTokens) return 32;
+    return (token_count + 1) / 2 * 2;
+}
+
 uint32_t workgroups_for(uint32_t threads) { return (threads + kThreadsPerWorkgroup - 1) / kThreadsPerWorkgroup; }
 
 void let_go_of_pages(const Tensor& tensor) {
@@ -181,6 +211,42 @@ bool GpuLayers::build_programs() {
            gpu_.build(kPrepareHeads, sizeof(kPrepareHeads), &prepare_heads_) &&
            gpu_.build(kScorePositions, sizeof(kScorePositions), &score_positions_) &&
            gpu_.build(kSoftmax, sizeof(kSoftmax), &softmax_) && gpu_.build(kMixValues, sizeof(kMixValues), &mix_values_);
+}
+
+bool GpuLayers::build_prompt_programs() {
+    if (!gpu_.multiplies_matrices()) return false;
+    GpuProgram show_places;
+    GpuBuffer numbered;
+    GpuBuffer held;
+    if (!gpu_.build(kShowMatrixPlaces, sizeof(kShowMatrixPlaces), &show_places) ||
+        !gpu_.allocate(kMatrixElements * sizeof(int32_t), &numbered) ||
+        !gpu_.allocate(kMatrixElements * sizeof(int32_t), &held)) {
+        return false;
+    }
+    int32_t* numbers = static_cast<int32_t*>(numbered.mapped);
+    std::iota(numbers, numbers + kMatrixElements, 0);
+    gpu_.start_recording();
+    gpu_.dispatch(show_places, PlacesWork{numbered.address, held.address}, 1);
+    if (!gpu_.submit_recorded()) return false;
+    while (gpu_.is_busy()) WorkerPool::relax(kRelaxesBetweenChecks);
+    if (!gpu_.collect_marks()) return false;
+    for (uint32_t index = 0; index < kMatrixElements; ++index) {
+        const uint32_t thread = index / 4;
+        const uint32_t expected = thread / 4 * 16 + thread % 4 + index % 4 * 4;
+        if (static_cast<const uint32_t*>(held.mapped)[index] != expected) return false;
+    }
+    return gpu_.build(kMultiplyPrompt2, sizeof(kMultiplyPrompt2), &multiply_prompt_[0]) &&
+           gpu_.build(kMultiplyPrompt4, sizeof(kMultiplyPrompt4), &multiply_prompt_[1]) &&
+           gpu_.build(kAddToStreamPrompt, sizeof(kAddToStreamPrompt), &add_to_stream_prompt_) &&
+           gpu_.build(kQuantizePrompt, sizeof(kQuantizePrompt), &quantize_prompt_);
+}
+
+uint32_t GpuLayers::prompt_tokens_to_read(uint32_t remaining) const {
+    if (reads_prompt_in_matrices_) {
+        if (remaining > kFewestTokensWorth64) return std::min(remaining, 64u);
+        if (remaining > kFewestTokensWorth32) return std::min(remaining, 32u);
+    }
+    return std::min(remaining, kMostTokens);
 }
 
 bool GpuLayers::upload(const Tensor& tensor, Matrix* matrix, WorkerPool& pool) {
@@ -225,13 +291,15 @@ bool GpuLayers::load(const Gemma4Shape& shape, const std::vector<Gemma4Layer>& l
         *problem = "cannot build GPU programs";
         return false;
     }
+    reads_prompt_in_matrices_ = build_prompt_programs();
+    const uint32_t most_tokens = reads_prompt_in_matrices_ ? kMostPromptTokensAtOnce : kMostTokens;
     *problem = "cannot place the model in GPU memory";
     const uint64_t widest_heads = static_cast<uint64_t>(shape.head_count) * shape.widest_head;
     const uint64_t memory_heads = static_cast<uint64_t>(shape.memory_head_count) * shape.widest_head;
     const uint64_t widest_input = std::max<uint64_t>(shape.feed_forward_width, widest_heads);
     const uint64_t positions = shape.context_tokens + kSparePositions;
     const auto floats_per_token = [&](uint64_t count, GpuBuffer* buffer) {
-        return gpu_.allocate(count * kMostTokens * sizeof(float), buffer);
+        return gpu_.allocate(count * most_tokens * sizeof(float), buffer);
     };
     if (!floats_per_token(shape.width, &stream_) || !floats_per_token(shape.width, &after_attention_) ||
         !floats_per_token(shape.width, &projected_) ||
@@ -243,8 +311,8 @@ bool GpuLayers::load(const Gemma4Shape& shape, const std::vector<Gemma4Layer>& l
         !floats_per_token(shape.feed_forward_width, &gated_) || !floats_per_token(shape.feed_forward_width, &raised_) ||
         !floats_per_token(shape.layer_input_width, &layer_gate_) ||
         !floats_per_token(positions * shape.head_count, &scores_) ||
-        !gpu_.allocate(widest_input * kMostTokens, &inputs_) ||
-        !gpu_.allocate(widest_input / kBlockWidth * kMostTokens * kInputScaleBytes, &input_scales_)) {
+        !gpu_.allocate(widest_input * most_tokens, &inputs_) ||
+        !gpu_.allocate(widest_input / kBlockWidth * most_tokens * kInputScaleBytes, &input_scales_)) {
         return false;
     }
 
@@ -290,6 +358,10 @@ void GpuLayers::set_rotation(bool sliding, uint32_t token, const RotationTable& 
 void GpuLayers::multiply(const Matrix& matrix, const GpuBuffer& output) {
     const MultiplyWork work{matrix.buffer.address, matrix.scales, inputs_.address, input_scales_.address,
                             output.address, matrix.blocks_per_row, matrix.rows};
+    if (batch_ > kMostTokens) {
+        gpu_.dispatch(multiply_prompt_[batch_ / 64], work, matrix.rows / kRowsPerSubgroup);
+        return;
+    }
     const uint32_t program = batch_ / 2 - 1;
     const bool can_split = matrix.blocks_per_row >= kFewestBlocksWorthSplitting;
     if (can_split && matrix.rows < kRowsThatNeedFourParts) {
@@ -305,7 +377,7 @@ void GpuLayers::advance_stream(const StreamStep& step) {
     const StreamWork work{step.change, step.change_norm, step.stream, step.result, step.result_norm, inputs_.address,
                           input_scales_.address, batch_, step.scale, shape_.epsilon, step.change != 0,
                           step.result_norm != 0};
-    gpu_.dispatch(add_to_stream_, work, batch_);
+    gpu_.dispatch(batch_ > kMostTokens ? add_to_stream_prompt_ : add_to_stream_, work, batch_);
     gpu_.wait_for_writes();
 }
 
@@ -314,7 +386,7 @@ void GpuLayers::quantize_with(const GpuBuffer& values, uint32_t columns, VkDevic
     const uint32_t block_count = columns / kBlockWidth;
     const QuantizeWork work{values.address, factors, inputs_.address, input_scales_.address, batch_, block_count,
                             factor_stride / 4, factor_offset / 4, factors != 0};
-    gpu_.dispatch(quantize_, work, workgroups_for(block_count * batch_));
+    gpu_.dispatch(batch_ > kMostTokens ? quantize_prompt_ : quantize_, work, workgroups_for(block_count * batch_));
     gpu_.wait_for_writes();
 }
 
@@ -325,7 +397,7 @@ void GpuLayers::gate_and_quantize(const GpuBuffer& values, uint32_t columns, con
     quantize_with(values, columns, factors.address, factor_stride, factor_offset);
 }
 
-void GpuLayers::attend(const Layer& layer, uint32_t position) {
+void GpuLayers::prepare_heads(const Layer& layer, uint32_t position) {
     const Layer& remembered = layers_[layer.memory_layer];
     const uint32_t head_vectors = layer.head_width / 4;
     const HeadsWork heads{query_products_.address, key_products_.address, value_products_.address,
@@ -335,7 +407,11 @@ void GpuLayers::attend(const Layer& layer, uint32_t position) {
     gpu_.dispatch(prepare_heads_, heads, shape_.head_count + (layer.keeps_memory ? 2 * shape_.memory_head_count : 0), batch_);
     gpu_.wait_for_writes();
     finish(Phase::AttentionWeights);
+}
 
+void GpuLayers::attend(const Layer& layer, uint32_t position) {
+    const Layer& remembered = layers_[layer.memory_layer];
+    const uint32_t head_vectors = layer.head_width / 4;
     const uint32_t seen = position + 1;
     const uint32_t window = layer.sliding ? shape_.window : shape_.context_tokens + kSparePositions;
     const uint32_t first_visible = seen > window ? seen - window : 0;
@@ -366,8 +442,8 @@ void GpuLayers::keep_clocks_high_until_finished(WorkerPool& pool) {
     });
 }
 
-bool GpuLayers::run(uint32_t position, uint32_t token_count, uint32_t layer_count, WorkerPool& pool) {
-    batch_ = (token_count + 1) / 2 * 2;
+bool GpuLayers::start(uint32_t position, uint32_t token_count, uint32_t layer_count) {
+    batch_ = batch_that_fits(token_count);
     finished_phases_.clear();
     gpu_.start_recording();
     gpu_.mark_time();
@@ -380,6 +456,9 @@ bool GpuLayers::run(uint32_t position, uint32_t token_count, uint32_t layer_coun
             multiply(layer.value, value_products_);
         }
         gpu_.wait_for_writes();
+        const bool only_remembers = index + 1 == layer_count && layer_count < layers_.size();
+        prepare_heads(layer, position);
+        if (only_remembers) break;
         attend(layer, position);
         quantize(attended_, shape_.head_count * layer.head_width);
         multiply(layer.attention_output, projected_);
@@ -409,7 +488,10 @@ bool GpuLayers::run(uint32_t position, uint32_t token_count, uint32_t layer_coun
                         is_last ? 0 : layers_[index + 1].attention_norm.address, layer.output_scale});
         finish(Phase::LayerEmbedding);
     }
-    if (!gpu_.submit_recorded()) return false;
+    return gpu_.submit_recorded();
+}
+
+bool GpuLayers::wait_until_finished(WorkerPool& pool) {
     keep_clocks_high_until_finished(pool);
     if (!gpu_.collect_marks()) return false;
     phase_seconds_.fill(0);
