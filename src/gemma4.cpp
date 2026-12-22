@@ -39,7 +39,6 @@ bool Gemma4::load(const GgufFile& file, uint32_t context_tokens, std::string* pr
     const auto setting = [&](const char* name) { return file.number(std::string("gemma4.") + name); };
     const uint32_t layer_count = static_cast<uint32_t>(setting("block_count"));
     width_ = static_cast<uint32_t>(setting("embedding_length"));
-    feed_forward_width_ = static_cast<uint32_t>(setting("feed_forward_length"));
     layer_input_width_ = static_cast<uint32_t>(setting("embedding_length_per_layer_input"));
     head_count_ = static_cast<uint32_t>(setting("attention.head_count"));
     memory_head_count_ = static_cast<uint32_t>(setting("attention.head_count_kv"));
@@ -128,6 +127,7 @@ bool Gemma4::load(const GgufFile& file, uint32_t context_tokens, std::string* pr
         }
         if (!complete) return false;
 
+        feed_forward_width_ = std::max(feed_forward_width_, layer.feed_forward_width());
         layer.output_scale = output_scale->floats()[0];
         for (const Tensor* streamed : {layer.query, layer.key, layer.value, layer.attention_output, layer.gate,
                                        layer.up, layer.down, layer.embedding_gate, layer.embedding_projection}) {
@@ -351,6 +351,43 @@ void Gemma4::read(const uint32_t* tokens, uint32_t token_count, WorkerPool& pool
     position_ += token_count;
 }
 
+template <typename Body>
+void Gemma4::for_each_remembered_part(uint32_t positions, Body&& body) const {
+    for (uint32_t index = 0; index < layers_with_memory_; ++index) {
+        const size_t halves_per_position = static_cast<size_t>(memory_head_count_) * layers_[index].head_width;
+        AttentionMemory& memory = const_cast<AttentionMemory&>(layers_[index].memory);
+        const bool drafter_reads_it = index + 2 >= layers_with_memory_;
+        uint16_t* keys = gpu_layers_ ? gpu_layers_->keys_of(index) : memory.keys.data();
+        uint16_t* values = gpu_layers_ ? gpu_layers_->values_of(index) : memory.values.data();
+        body(keys, gpu_layers_ && drafter_reads_it ? memory.keys.data() : nullptr, halves_per_position * positions,
+             halves_per_position);
+        body(values, gpu_layers_ && drafter_reads_it ? memory.values.data() : nullptr, halves_per_position * positions,
+             halves_per_position);
+    }
+}
+
+void Gemma4::save_memory(MemorySnapshot& snapshot) const {
+    snapshot.positions = position_;
+    snapshot.halves.clear();
+    for_each_remembered_part(position_, [&](const uint16_t* source, const uint16_t*, size_t count, size_t) {
+        snapshot.halves.insert(snapshot.halves.end(), source, source + count);
+    });
+}
+
+void Gemma4::restore_memory(const MemorySnapshot& snapshot, uint32_t positions) {
+    const uint16_t* source = snapshot.halves.data();
+    for_each_remembered_part(positions, [&](uint16_t* target, uint16_t* copy, size_t count, size_t per_position) {
+        std::copy_n(source, count, target);
+        if (copy) std::copy_n(source, count, copy);
+        source += per_position * snapshot.positions;
+    });
+    position_ = positions;
+}
+
+float Gemma4::logit_after(uint32_t index, uint32_t token) const {
+    return dot_with_embedding_row(*token_embedding_, token, pairs_[index / 2], index % 2);
+}
+
 const NextToken& Gemma4::next_after(uint32_t index, WorkerPool& pool) {
     last_charge_ = std::chrono::steady_clock::now();
     while (chosen_count_ <= index) {
@@ -454,7 +491,7 @@ void Gemma4::run_feed_forward(const Layer& layer, WorkerPool& pool) {
     charge_time_since_last_charge_to(Phase::AttentionWeights);
     multiply({{layer.gate, &gated_}, {layer.up, &raised_}}, pool);
 
-    const uint32_t block_count = feed_forward_width_ / kBlockWidth;
+    const uint32_t block_count = layer.feed_forward_width() / kBlockWidth;
     const uint32_t tiles_per_pair = tiles_covering(block_count, kFeedForwardBlocksPerTile);
     pool.for_each_tile((token_count_ + 1) / 2 * tiles_per_pair, [&](uint32_t tile) {
         const uint32_t pair = tile / tiles_per_pair;

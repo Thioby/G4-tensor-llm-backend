@@ -27,6 +27,11 @@ struct NextToken {
     float runner_up_logit = 0;
 };
 
+struct MemorySnapshot {
+    std::vector<uint16_t> halves;
+    uint32_t positions = 0;
+};
+
 class Gemma4 {
 public:
     bool load(const GgufFile& file, uint32_t context_tokens, std::string* problem);
@@ -37,6 +42,10 @@ public:
     void read(const uint32_t* tokens, uint32_t token_count, WorkerPool& pool);
     void forget_last(uint32_t token_count) { position_ -= token_count; }
 
+    void save_memory(MemorySnapshot& snapshot) const;
+    void restore_memory(const MemorySnapshot& snapshot, uint32_t positions);
+
+    float logit_after(uint32_t index, uint32_t token) const;
     const NextToken& next_after(uint32_t index, WorkerPool& pool);
     void keep_candidates(uint32_t count) { kept_candidates_ = count; }
     const std::vector<Candidate>& candidates_after(uint32_t index) const { return candidates_[index]; }
@@ -73,6 +82,8 @@ private:
     void quantize(const PerToken<float>& input, uint32_t pair, uint32_t columns);
     void multiply(std::initializer_list<Product> products, WorkerPool& pool);
 
+    template <typename Body>
+    void for_each_remembered_part(uint32_t positions, Body&& body) const;
     void run_layers(const uint32_t* tokens, uint32_t token_count, uint32_t layer_count, WorkerPool& pool);
     uint32_t next_prompt_batch(uint32_t remaining) const;
     void remember_on_gpu(const uint32_t* tokens, uint32_t token_count, WorkerPool& pool);

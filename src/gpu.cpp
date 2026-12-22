@@ -1,6 +1,7 @@
 #include "gpu.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstring>
 
 namespace g4 {
@@ -171,6 +172,12 @@ bool Gpu::build(const uint32_t* code, size_t code_bytes, GpuProgram* program) {
     pipeline_info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
     pipeline_info.stage.module = shader;
     pipeline_info.stage.pName = "main";
+    const VkSpecializationMapEntry places[] = {
+        {0, offsetof(ShaderSizes, memory_heads), sizeof(uint32_t)},
+        {1, offsetof(ShaderSizes, stream_blocks), sizeof(uint32_t)},
+    };
+    const VkSpecializationInfo constants{2, places, sizeof(shader_sizes_), &shader_sizes_};
+    pipeline_info.stage.pSpecializationInfo = &constants;
     pipeline_info.layout = layout_;
     const VkResult result =
         vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &pipeline_info, nullptr, &program->pipeline);

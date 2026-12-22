@@ -4,47 +4,47 @@
 
 #define POSITIONS_TOGETHER 8
 
-shared vec4 partial_totals[PARTS][LANES][TOKENS_TOGETHER * HEADS_PER_MEMORY_HEAD];
+shared vec4 partial_totals[PARTS][LANES][TOKENS_TOGETHER * HEADS_PER_GROUP];
 
 void main() {
     const uint lane = gl_SubgroupInvocationID;
     const uint part = gl_SubgroupID;
     const uint column = gl_WorkGroupID.x * LANES + lane;
     const uint token_pair = gl_WorkGroupID.y;
-    const uint memory_head = gl_WorkGroupID.z;
-    vec4 totals[TOKENS_TOGETHER][HEADS_PER_MEMORY_HEAD];
+    const uint head_group = gl_WorkGroupID.z;
+    vec4 totals[TOKENS_TOGETHER][HEADS_PER_GROUP];
     [[unroll]] for (uint token = 0; token < TOKENS_TOGETHER; ++token) {
-        [[unroll]] for (uint head = 0; head < HEADS_PER_MEMORY_HEAD; ++head) totals[token][head] = vec4(0);
+        [[unroll]] for (uint head = 0; head < HEADS_PER_GROUP; ++head) totals[token][head] = vec4(0);
     }
     for (uint start = part * POSITIONS_TOGETHER; start < position_count; start += PARTS * POSITIONS_TOGETHER) {
         [[unroll]] for (uint index = start; index < start + POSITIONS_TOGETHER; ++index) {
-            const vec4 value = vec4(values.at[((first_position + index) * MEMORY_HEADS + memory_head) * head_vectors + column]);
-            const uint place = score_place(index, token_pair, memory_head);
+            const vec4 value = vec4(values.at[memory_place(first_position + index, head_group) * head_vectors + column]);
+            const uint place = score_place(index, token_pair, head_group);
             [[unroll]] for (uint token = 0; token < TOKENS_TOGETHER; ++token) {
                 const vec4 score = index < position_count ? scores.at[place + token] : vec4(0);
-                [[unroll]] for (uint head = 0; head < HEADS_PER_MEMORY_HEAD; ++head) {
+                [[unroll]] for (uint head = 0; head < HEADS_PER_GROUP; ++head) {
                     totals[token][head] += score[head] * value;
                 }
             }
         }
     }
     [[unroll]] for (uint token = 0; token < TOKENS_TOGETHER; ++token) {
-        [[unroll]] for (uint head = 0; head < HEADS_PER_MEMORY_HEAD; ++head) {
-            partial_totals[part][lane][token * HEADS_PER_MEMORY_HEAD + head] = totals[token][head];
+        [[unroll]] for (uint head = 0; head < HEADS_PER_GROUP; ++head) {
+            partial_totals[part][lane][token * HEADS_PER_GROUP + head] = totals[token][head];
         }
     }
     barrier();
     if (part != 0) return;
     [[unroll]] for (uint other = 1; other < PARTS; ++other) {
         [[unroll]] for (uint token = 0; token < TOKENS_TOGETHER; ++token) {
-            [[unroll]] for (uint head = 0; head < HEADS_PER_MEMORY_HEAD; ++head) {
-                totals[token][head] += partial_totals[other][lane][token * HEADS_PER_MEMORY_HEAD + head];
+            [[unroll]] for (uint head = 0; head < HEADS_PER_GROUP; ++head) {
+                totals[token][head] += partial_totals[other][lane][token * HEADS_PER_GROUP + head];
             }
         }
     }
     [[unroll]] for (uint token = 0; token < TOKENS_TOGETHER; ++token) {
-        [[unroll]] for (uint head = 0; head < HEADS_PER_MEMORY_HEAD; ++head) {
-            const uint query_head = (token_pair * TOKENS_TOGETHER + token) * HEADS + memory_head * HEADS_PER_MEMORY_HEAD + head;
+        [[unroll]] for (uint head = 0; head < HEADS_PER_GROUP; ++head) {
+            const uint query_head = (token_pair * TOKENS_TOGETHER + token) * HEADS + head_group * HEADS_PER_GROUP + head;
             attended.at[query_head * head_vectors + column] = totals[token][head];
         }
     }

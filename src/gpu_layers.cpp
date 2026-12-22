@@ -19,7 +19,7 @@ constexpr uint32_t kRowsPerSubgroup = kLanes * kRowsPerInvocation;
 constexpr uint32_t kRowsPerWorkgroup = kRowsPerSubgroup * 4;
 constexpr uint32_t kRowsThatFillGpu = 8192;
 constexpr uint32_t kRowsThatNeedFourParts = 1024;
-constexpr uint32_t kFewestBlocksWorthSplitting = 64;
+constexpr uint32_t kFewestBlocksWorthSplitting = 48;
 constexpr uint32_t kPackedBlockBytes = 16;
 constexpr uint32_t kInputScaleBytes = 8;
 constexpr uint32_t kAttentionParts = 4;
@@ -30,6 +30,7 @@ constexpr uint32_t kSparePositions = 32;
 constexpr uint32_t kFewestTokensWorth64 = 40;
 constexpr uint32_t kFewestTokensWorth32 = 24;
 constexpr uint32_t kLayersReadAhead = 2;
+constexpr uint32_t kHeadsPerGroup = 4;
 constexpr uint32_t kMatrixElements = 64;
 
 const uint32_t kMultiply2[] = {
@@ -299,6 +300,7 @@ bool GpuLayers::load(const Gemma4Shape& shape, const std::vector<Gemma4Layer>& l
                      std::string* problem) {
     shape_ = shape;
     if (!gpu_.open(problem)) return false;
+    gpu_.build_shaders_for({shape.memory_head_count, shape.width / kBlockWidth});
     if (!build_programs()) {
         *problem = "cannot build GPU programs";
         return false;
@@ -431,11 +433,11 @@ void GpuLayers::attend(const Layer& layer, uint32_t position) {
     const uint32_t position_count = position + batch_ - first_visible;
     const AttentionWork work{queries_.address, remembered.keys.address, remembered.values.address, scores_.address,
                              attended_.address, head_vectors, batch_, first_visible, position_count, seen, window};
-    gpu_.dispatch(score_positions_, work, workgroups_for(position_count * kAttentionParts), batch_ / 2, shape_.memory_head_count);
+    gpu_.dispatch(score_positions_, work, workgroups_for(position_count * kAttentionParts), batch_ / 2, shape_.head_count / kHeadsPerGroup);
     gpu_.wait_for_writes();
-    gpu_.dispatch(softmax_, work, 1, batch_ / 2, shape_.memory_head_count);
+    gpu_.dispatch(softmax_, work, 1, batch_ / 2, shape_.head_count / kHeadsPerGroup);
     gpu_.wait_for_writes();
-    gpu_.dispatch(mix_values_, work, workgroups_for(head_vectors * kAttentionParts), batch_ / 2, shape_.memory_head_count);
+    gpu_.dispatch(mix_values_, work, workgroups_for(head_vectors * kAttentionParts), batch_ / 2, shape_.head_count / kHeadsPerGroup);
     gpu_.wait_for_writes();
     finish(Phase::Attention);
 }
@@ -483,7 +485,7 @@ bool GpuLayers::start(uint32_t position, uint32_t token_count, uint32_t layer_co
         multiply(layer.gate, gated_);
         multiply(layer.up, raised_);
         gpu_.wait_for_writes();
-        gate_and_quantize(gated_, shape_.feed_forward_width, raised_, shape_.feed_forward_width, 0);
+        gate_and_quantize(gated_, layer.gate.rows, raised_, layer.gate.rows, 0);
         multiply(layer.down, projected_);
         gpu_.wait_for_writes();
         advance_stream({projected_.address, layer.post_feed_forward_norm.address, after_attention_.address,

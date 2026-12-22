@@ -27,6 +27,8 @@ public:
     bool start(uint32_t position, uint32_t token_count, uint32_t layer_count);
     bool wait_until_finished(WorkerPool& pool);
     void copy_memory(uint32_t layer, uint32_t position, uint32_t token_count, AttentionMemory& memory) const;
+    uint16_t* keys_of(uint32_t layer) const { return layers_[layer].keys.halves(); }
+    uint16_t* values_of(uint32_t layer) const { return layers_[layer].values.halves(); }
     double seconds_in(Phase phase) const { return phase_seconds_[static_cast<size_t>(phase)]; }
 
 private:

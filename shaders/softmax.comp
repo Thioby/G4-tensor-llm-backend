@@ -6,12 +6,12 @@ shared vec4 partial[4][TOKENS_TOGETHER];
 
 void main() {
     const uint token_pair = gl_WorkGroupID.y;
-    const uint memory_head = gl_WorkGroupID.z;
+    const uint head_group = gl_WorkGroupID.z;
     const uint thread = gl_SubgroupID * LANES + gl_SubgroupInvocationID;
     vec4 highest[TOKENS_TOGETHER];
     [[unroll]] for (uint token = 0; token < TOKENS_TOGETHER; ++token) highest[token] = vec4(-1e30);
     for (uint index = thread; index < position_count; index += 64) {
-        const uint place = score_place(index, token_pair, memory_head);
+        const uint place = score_place(index, token_pair, head_group);
         [[unroll]] for (uint token = 0; token < TOKENS_TOGETHER; ++token) {
             highest[token] = max(highest[token], scores.at[place + token]);
         }
@@ -27,7 +27,7 @@ void main() {
     vec4 totals[TOKENS_TOGETHER];
     [[unroll]] for (uint token = 0; token < TOKENS_TOGETHER; ++token) totals[token] = vec4(0);
     for (uint index = thread; index < position_count; index += 64) {
-        const uint place = score_place(index, token_pair, memory_head);
+        const uint place = score_place(index, token_pair, head_group);
         [[unroll]] for (uint token = 0; token < TOKENS_TOGETHER; ++token) {
             totals[token] += exp(max(scores.at[place + token] - highest[token], vec4(-80.0)));
         }
@@ -40,7 +40,7 @@ void main() {
         totals[token] = 1.0 / (partial[0][token] + partial[1][token] + partial[2][token] + partial[3][token]);
     }
     for (uint index = thread; index < position_count; index += 64) {
-        const uint place = score_place(index, token_pair, memory_head);
+        const uint place = score_place(index, token_pair, head_group);
         [[unroll]] for (uint token = 0; token < TOKENS_TOGETHER; ++token) {
             const vec4 score = scores.at[place + token] - highest[token];
             scores.at[place + token] = mix(vec4(0), exp(max(score, vec4(-80.0))) * totals[token], greaterThan(score, vec4(-80.0)));

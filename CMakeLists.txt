@@ -30,6 +30,10 @@ target_link_libraries(g4_chat PRIVATE g4_engine)
 
 set_source_files_properties(src/gpu.cpp PROPERTIES COMPILE_OPTIONS -Wno-missing-field-initializers)
 
+add_executable(g4_calls bench/g4_calls.cpp)
+target_include_directories(g4_calls PRIVATE src)
+target_link_libraries(g4_calls PRIVATE g4_engine)
+
 add_library(g4_android SHARED android/g4/src/main/cpp/g4_android.cpp)
 target_include_directories(g4_android PRIVATE src)
 target_link_libraries(g4_android PRIVATE g4_engine)
@@ -95,4 +99,7 @@ if(LITERT_LM_LIBRARY)
     add_executable(litertlm_baseline bench/litertlm_baseline.cpp)
     target_include_directories(litertlm_baseline PRIVATE third_party/litert_lm)
     target_link_libraries(litertlm_baseline PRIVATE ${LITERT_LM_LIBRARY})
+    add_executable(litertlm_calls bench/litertlm_calls.cpp)
+    target_include_directories(litertlm_calls PRIVATE third_party/litert_lm)
+    target_link_libraries(litertlm_calls PRIVATE ${LITERT_LM_LIBRARY})
 endif()

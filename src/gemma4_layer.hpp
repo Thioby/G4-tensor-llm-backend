@@ -45,6 +45,8 @@ struct Gemma4Layer {
     uint32_t head_width = 0;
     uint32_t memory_layer = 0;
     AttentionMemory memory;
+
+    uint32_t feed_forward_width() const { return static_cast<uint32_t>(gate->rows()); }
 };
 
 }

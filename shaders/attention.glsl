@@ -19,7 +19,9 @@ layout(push_constant) uniform Work {
     uint window;
 };
 
-uint score_place(uint position_index, uint token_pair, uint memory_head) {
-    return (position_index * (token_count / TOKENS_TOGETHER) + token_pair) * MEMORY_HEADS * TOKENS_TOGETHER +
-           memory_head * TOKENS_TOGETHER;
+uint score_place(uint position_index, uint token_pair, uint head_group) {
+    return (position_index * (token_count / TOKENS_TOGETHER) + token_pair) * HEAD_GROUPS * TOKENS_TOGETHER +
+           head_group * TOKENS_TOGETHER;
 }
+
+uint memory_place(uint position, uint head_group) { return position * MEMORY_HEADS + head_group % MEMORY_HEADS; }

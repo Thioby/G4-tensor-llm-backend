@@ -20,16 +20,19 @@ struct DraftSettings {
 
 class TextGenerator {
 public:
-    TextGenerator(Gemma4& model, Drafter* drafter, const DraftSettings& drafts, Sampler& sampler, WorkerPool& pool)
-        : model_(model), drafter_(drafter), drafts_(drafts), sampler_(sampler), pool_(pool) {
+    TextGenerator(Gemma4& model, Drafter* drafter, const DraftSettings& drafts, Sampler& sampler, WorkerPool& pool,
+                  std::vector<uint32_t>& known_tokens)
+        : model_(model), drafter_(drafter), drafts_(drafts), sampler_(sampler), pool_(pool), known_tokens_(known_tokens) {
         drafts_.most_tokens = std::min(drafts_.most_tokens, model.most_tokens_at_once() - 1);
         model_.keep_candidates(sampler.candidates_needed());
     }
 
     void read(const std::vector<uint32_t>& tokens) {
+        known_tokens_.resize(model_.position());
         const uint32_t remembered = static_cast<uint32_t>(tokens.size()) - 1;
         model_.remember(tokens.data(), remembered, pool_);
         model_.read(&tokens.back(), 1, pool_);
+        known_tokens_.insert(known_tokens_.end(), tokens.begin(), tokens.end());
         last_read_ = 0;
     }
 
@@ -37,6 +40,7 @@ public:
     void generate(WantsMoreAfter&& wants_more_after, AfterPass&& after_pass) {
         const auto take = [&](uint32_t index) {
             last_token_ = choose_after(index);
+            known_tokens_.push_back(last_token_);
             return wants_more_after(index, last_token_);
         };
         bool wants_more = take(last_read_);
@@ -68,6 +72,7 @@ private:
     }
 
     void draft() {
+        drafted_.clear();
         if (most_drafted_tokens() == 0) return;
         const auto started = std::chrono::steady_clock::now();
         drafter_->draft(model_, last_token_, model_.hidden_after(last_read_), drafts_.most_tokens, drafts_.least_chance,
@@ -82,6 +87,7 @@ private:
     DraftSettings drafts_;
     Sampler& sampler_;
     WorkerPool& pool_;
+    std::vector<uint32_t>& known_tokens_;
     std::vector<DraftedToken> drafted_;
     std::vector<uint32_t> batch_;
     std::array<uint32_t, kMostTokensAtOnce> passes_by_accepted_{};

@@ -8,8 +8,10 @@
 #define BLOCK_WIDTH 32
 #define VECTORS_PER_BLOCK 8
 #define HEADS 8
-#define MEMORY_HEADS 2
-#define HEADS_PER_MEMORY_HEAD 4
+#define HEAD_GROUPS 2
+#define HEADS_PER_GROUP 4
+
+layout(constant_id = 0) const uint MEMORY_HEADS = 2;
 
 struct InputScale {
     float scale;

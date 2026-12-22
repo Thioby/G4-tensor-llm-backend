@@ -175,7 +175,8 @@ int main(int argc, char** argv) {
     };
 
     g4::Sampler greedy{g4::SamplingSettings{}};
-    g4::TextGenerator generator(model, drafts ? &drafter : nullptr, {options.draft_tokens, options.draft_chance}, greedy, pool);
+    std::vector<uint32_t> known_tokens;
+    g4::TextGenerator generator(model, drafts ? &drafter : nullptr, {options.draft_tokens, options.draft_chance}, greedy, pool, known_tokens);
     const auto prefill_started = Clock::now();
     model.read_prompt_in_batches_of(options.prefill_batch);
     generator.read(options.prompt);

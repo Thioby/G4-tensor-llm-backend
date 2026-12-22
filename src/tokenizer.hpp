@@ -17,6 +17,7 @@ public:
 
     void encode(std::string_view text, std::vector<uint32_t>& tokens) const;
     std::string decode(uint32_t token) const;
+    uint32_t token_count() const { return file_->token_count(); }
     bool find(std::string_view text, uint32_t* token) const;
 
 private:
