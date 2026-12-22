@@ -17,6 +17,7 @@ Pytania czyta z wejścia albo z powtarzanej flagi `--ask`. Pozostałe flagi: `--
 | [src/tokenizer.cpp](../src/tokenizer.cpp) | BPE Gemmy 4 ze słownika i scaleń zapisanych w GGUF |
 | [src/chat_format.cpp](../src/chat_format.cpp) | Tury system / użytkownik / model |
 | [src/sampler.cpp](../src/sampler.cpp) | Temperatura, top-k, top-p |
+| [src/chat_engine.cpp](../src/chat_engine.cpp) | Cała rozmowa w jednej klasie, wspólna z [biblioteką dla Androida](android.md) |
 | [src/text_generator.hpp](../src/text_generator.hpp) | Pętla generowania ze spekulacją, wspólna z `g4_run` |
 
 Znaczniki sterujące wpisane w treść wiadomości (np. `<|turn>`) są zwykłym tekstem, więc użytkownik nie może podrobić tury.
@@ -33,5 +34,5 @@ Przy losowaniu token wybiera zawsze model główny, a zgadnięcie draftera jest 
 
 - Narzędzia, obrazy, dźwięk i tryb myślenia. Tekst z kanału myśli jest ukrywany, ale zostaje w kontekście.
 - Rozmowa dłuższa niż kontekst kończy się błędem; starych tur nie usuwamy.
-- Start trwa ~6 s (przepakowanie wag na GPU, budowa listy kandydatów).
+- Start trwa ~5 s (przepakowanie wag na GPU, budowa listy kandydatów).
 - Przy temperaturze 1,0 drafter trafia rzadziej: krótkie polskie odpowiedzi szły 12–16 tok/s.

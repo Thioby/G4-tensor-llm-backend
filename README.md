@@ -1,70 +1,91 @@
 # G4-tensor-llm-backend
 
-Dedykowany silnik inferencji LLM dla jednego układu: Google Tensor G4 w Pixelu 10a. Zamiast przenośnego runtime'u — kod pisany pod konkretną topologię rdzeni, konkretne GPU i konkretną przepustowość pamięci tego telefonu.
+Silnik LLM pisany pod jeden telefon: Pixel 10a z układem Google Tensor G4. Uruchamia Gemmę 4 E4B w całości na urządzeniu, bez roota i bez sieci. W naszym teście dekoduje **o ponad 50% szybciej niż LiteRT-LM**, oficjalny silnik Google, na tym samym telefonie.
 
-## Stan
-
-**Silnik generuje tekst o ponad 50% szybciej niż LiteRT-LM na GPU** (22 grudnia 2026). Uruchamia Gemmę 4 E4B z pliku GGUF `Q4_0` na GPU przez Vulkan albo na CPU, liczy kilka tokenów na jeden odczyt wag i zgaduje kolejne drafterem MTP Google. Spekulacja nie zmienia wyniku.
-
-| Gemma 4 E4B na Pixelu 10a | Dekodowanie (tok/s) | Prefill (tok/s) |
+| Rozmowa | Zatrzymanie i pamięć rozmowy | Po polsku |
 | --- | --- | --- |
-| **Nasz silnik, GPU + drafter** (`--gpu`) | **21,1 → 20,9**; 20,4 przy 1500 tokenach ciągiem | 202–209 |
-| Nasz silnik, CPU + drafter | 17,4 → 16,6; 13,1 przy 1500 tokenach ciągiem | 57–66 |
-| LiteRT-LM GPU (silnik aplikacji POS) | 9,6–9,8 | 255–309 |
-| LiteRT-LM GPU z dekodowaniem spekulatywnym (POS go nie włącza) | 11,9–13,8; 13,3 przy 1500 tokenach ciągiem | bez zmian |
-| LiteRT-LM CPU | 8,6 → 6,5 | 49–73 |
-| Nasz silnik v0, CPU | 8,1 → 6,6 | 14–16 |
-| llama.cpp, CPU | 5,6 | 19 |
+| ![Pytanie o kolor nieba i zachodu słońca](docs/obrazy/rozmowa.png) | ![Przerwana odpowiedź i pytanie o początek rozmowy](docs/obrazy/zatrzymanie.png) | ![Trzy rady na dobry sen](docs/obrazy/po-polsku.png) |
 
-Obecny silnik: [docs/wsad-i-spekulacja.md](docs/wsad-i-spekulacja.md). Metodologia i starsze pomiary: [docs/benchmarki.md](docs/benchmarki.md). Zmierzone parametry telefonu: [docs/profil-urzadzenia.md](docs/profil-urzadzenia.md).
+Zrzuty z aplikacji demo na Pixelu 10a. Szybkość ostatniej odpowiedzi jest na górze ekranu.
 
-Rozmowę tekstową prowadzi `g4_chat`: [docs/rozmowa.md](docs/rozmowa.md). Brakuje biblioteki dla aplikacji, narzędzi i multimediów. Pozostałe dokumenty to analiza rozmowy badawczej z Gemini; ich liczby wydajności są szacunkami sprzed pomiarów i tam, gdzie się różnią, obowiązuje profil urządzenia.
+## Benchmarki
+
+Gemma 4 E4B, Pixel 10a (Android 17), 256 tokenów odpowiedzi na angielski prompt, wybór zawsze najlepszego tokenu, 3 biegi z przerwami.
+
+| Silnik | Dekodowanie (tok/s) | 1500 tokenów ciągiem | Prefill (tok/s) |
+| --- | --- | --- | --- |
+| **Ten silnik, GPU + drafter** | **21,1 / 20,9 / 20,9** | **20,4** | 202–209 |
+| Ten silnik, CPU + drafter | 17,4 / 16,8 / 16,6 | 13,1 | 57–66 |
+| LiteRT-LM, GPU + spekulacja | 11,9 / 13,4 / 13,5 | 13,3 | nie mierzono osobno |
+| LiteRT-LM, GPU | 9,6 / 9,8 / 9,8 | nie mierzono | **255–309** |
+| LiteRT-LM, CPU | 8,6 / 8,6 / 6,5 | nie mierzono | 49–73 |
+| llama.cpp, CPU | 5,6 | nie mierzono | 19 |
+
+Jak to czytać:
+
+- **Prefill nadal wygrywa LiteRT-LM**, o 20–50%.
+- **Szybkość zależy od tekstu**, bo zależy od tego, ile tokenów zgadnie drafter. W aplikacji, z losowaniem (temperatura 1,0), odpowiedzi dłuższe niż jedno zdanie szły 14–16 tok/s. Tak samo skonfigurowanego LiteRT-LM nie mierzyliśmy.
+- Pliki wag to różne kwantyzacje tego samego modelu, więc porównanie dotyczy szybkości, nie jakości odpowiedzi.
+- Prefill LiteRT-LM i wiersze bez spekulacji pochodzą z 16 grudnia 2026, reszta z 22 grudnia. Poboru prądu nie mierzyliśmy.
+
+Surowe wyniki: [benchmarks/compare/](benchmarks/compare/). Metoda: [docs/benchmarki.md](docs/benchmarki.md) i [docs/wsad-i-spekulacja.md](docs/wsad-i-spekulacja.md).
+
+## Skąd ta szybkość
+
+Dekodowanie ogranicza pamięć: każdy przebieg czyta ~3 GB wag, a telefon daje ~30 GB/s. Jeden token na przebieg to najwyżej ~10 tok/s. Dlatego silnik:
+
+1. **Zgaduje kilka tokenów naraz.** Mały drafter MTP od Google proponuje ciąg dalszy, a model sprawdza go w jednym przebiegu. Odpowiedź jest taka sama jak bez zgadywania.
+2. **Liczy warstwy na GPU** własnymi shaderami Vulkana, z macierzami kooperacyjnymi int8 przy czytaniu promptu.
+3. **Skraca warstwę wyjściową.** Zamiast 262 144 wierszy liczy dokładnie ~4096 najlepszych kandydatów.
+
+## Uruchomienie
+
+Potrzebne: Pixel z Tensor G4 (sprawdzony tylko 10a), ~5 GB miejsca, Android SDK z NDK 28.2 i CMake 3.22.1, JDK 17 oraz `glslang` (`brew install glslang`).
+
+**Model.** `gemma-4-E4B-it-Q4_0.gguf` pochodzi z `ggml-org/gemma-4-E4B-it-GGUF`, a drafter z `model.safetensors` w `google/gemma-4-E4B-it-assistant`:
+
+```sh
+python3 tools/convert_drafter.py model.safetensors gemma-4-E4B-it-drafter.gguf
+adb shell mkdir -p /data/local/tmp/g4bench/models
+adb push gemma-4-E4B-it-Q4_0.gguf gemma-4-E4B-it-drafter.gguf /data/local/tmp/g4bench/models/
+```
+
+**Aplikacja demo:**
+
+```sh
+cd android && ./gradlew :demo:assembleDebug
+adb install -r demo/build/outputs/apk/debug/demo-debug.apk
+adb shell am start -n io.g4.demo/.ChatActivity --es models /data/local/tmp/g4bench/models
+```
+
+**Terminal:** program `g4_chat`, opisany w [docs/rozmowa.md](docs/rozmowa.md).
+
+## W swojej aplikacji
+
+Biblioteka jest w [android/g4](android/g4), opis w [docs/android.md](docs/android.md).
+
+```kotlin
+val engine = G4Engine.open(model = File(folder, "gemma-4-E4B-it-Q4_0.gguf"), drafter = File(folder, "gemma-4-E4B-it-drafter.gguf"))
+engine.startChat(systemMessage = "Odpowiadaj krótko.")
+engine.ask("Dlaczego niebo jest niebieskie?").collect { part -> print(part) }
+engine.close()
+```
+
+## Ograniczenia
+
+- Tylko Gemma 4 E4B w `Q4_0` i tylko tekst: bez obrazów, dźwięku, narzędzi i trybu myślenia.
+- Aplikacja z modelem zajmuje ~4 GB pamięci, a start trwa ~5 s.
+- Rozmowa dłuższa niż kontekst (domyślnie 4096 tokenów) kończy się błędem.
+- NPU wymaga roota, więc jest poza zakresem ([dlaczego](docs/sciezka-npu.md)).
 
 ## Dokumenty
 
 | Dokument | Zawartość |
 | --- | --- |
-| [docs/wsad-i-spekulacja.md](docs/wsad-i-spekulacja.md) | Obecny silnik: profil, przebieg wsadowy, drafter, wyniki wobec LiteRT-LM |
-| [docs/rozmowa.md](docs/rozmowa.md) | `g4_chat`: tokenizer, szablon czatu, próbkowanie |
-| [docs/benchmarki.md](docs/benchmarki.md) | Pomiary: LiteRT-LM (CPU i GPU), własny silnik i llama.cpp na Gemmie 4 E4B |
-| [docs/profil-urzadzenia.md](docs/profil-urzadzenia.md) | Zmierzony profil Pixela 10a: procesor, pamięć, termika, co widać bez roota |
-| [docs/analiza-rozmowy.md](docs/analiza-rozmowy.md) | Co powstało w rozmowie, co się potwierdziło, co trzeba sprostować, czego nie sprawdzono |
-| [docs/sprzet-i-roofline.md](docs/sprzet-i-roofline.md) | Parametry Pixela 10a ze statusem weryfikacji, model sufitu wydajności, lista pomiarów |
-| [docs/architektura.md](docs/architektura.md) | Docelowy projekt silnika: stos, format wag, wątki, kernele, Vulkan, pamięć |
-| [docs/plan-etapow.md](docs/plan-etapow.md) | Osiem etapów z kryteriami ukończenia |
-| [docs/przeglad-szkieletu.md](docs/przeglad-szkieletu.md) | Przegląd kodu z paczki Gemini: co działa, czego brakuje, co naprawić |
-| [docs/sciezka-npu.md](docs/sciezka-npu.md) | NPU na Tensor G4: co naprawdę zmierzono i co to znaczy dla projektu |
-| [docs/projekty-referencyjne.md](docs/projekty-referencyjne.md) | Katalog silników, z których warto czerpać, ze zweryfikowanymi linkami |
-| [docs/zrodla/](docs/zrodla/README.md) | Surowe materiały: pełny raport, dokument Canvas, paczka ZIP |
+| [docs/wsad-i-spekulacja.md](docs/wsad-i-spekulacja.md) | Budowa silnika: GPU, drafter, prompt, profil czasu |
+| [docs/rozmowa.md](docs/rozmowa.md) | `g4_chat`: tokenizer, szablon czatu, losowanie |
+| [docs/android.md](docs/android.md) | Biblioteka dla Androida i aplikacja demo |
+| [docs/benchmarki.md](docs/benchmarki.md) | Metoda pomiarów i starsze wyniki |
+| [docs/profil-urzadzenia.md](docs/profil-urzadzenia.md) | Zmierzone parametry Pixela 10a |
 
-## Najważniejsze wnioski
-
-1. **Dekodowanie ogranicza pamięć, nie obliczenia.** Każdy token to odczyt wszystkich wag, więc sufit wynosi `przepustowość ÷ rozmiar wag`. Trzy dźwignie: zbliżyć się do sufitu, zmniejszyć liczbę bitów na wagę, zatwierdzać więcej niż jeden token na przejście.
-2. **Sufit dla Pixela 10a to ~30 GB/s na zimno i ~21 GB/s po dwóch minutach** (zmierzone; raport zakładał 40–52). Dla Gemmy 4 E4B daje to ~10 tok/s i dokładnie tyle osiąga LiteRT-LM na GPU. Kernele 4-bitowe są już przy tym suficie, więc dalszy zysk wymaga mniejszej liczby bajtów na token.
-3. **Termika decyduje o użyteczności.** Rdzenie CPU dochodzą do 95 °C w 20 sekund i po minucie system tnie zegary; każdy silnik na CPU traci wtedy około 20%. GPU trzyma wynik bez dławienia, więc także dekodowanie powinno iść na GPU.
-4. **NPU jest poza zakresem, bo wymaga roota.** Na G4 wygrywa w prefillu i w pracy ciągłej, ale bez roota jest niedostępne. Gemini pomylił w tej sprawie pomiary z Tensor G6 z G4.
-5. **Szkielet kodu z paczki to benchmark kalibracyjny, nie silnik.** Brakuje konwertera modeli, tokenizera, kodu Vulkana i testu zgodności z llama.cpp, a pula wątków nigdy nie zasypia.
-6. **Stos: C++20 + Vulkan 1.3 + Python do narzędzi.** Głównie dlatego, że wszystkie projekty referencyjne są w C/C++.
-
-## Następny krok
-
-Etapy 1 i 2 z [planu](docs/plan-etapow.md) są zrobione w zakresie CPU (bez parametrów Vulkana). Pomiary zmieniają dalszą kolejność: zamiast dopieszczać CPU trzeba zdecydować, czy własny silnik ma sens wobec LiteRT-LM na GPU. Ma go tylko wtedy, gdy czyta mniej bajtów na token (skrócona lista wyjściowa, niski bit, spekulacja) i dekoduje na GPU. Opcje są rozpisane w [benchmarkach](docs/benchmarki.md#co-dalej).
-
-## Decyzje podjęte
-
-| Decyzja | Ustalenie | Skutek |
-| --- | --- | --- |
-| Root | **Odpada** (16 grudnia 2026). Silnik działa na niezrootowanym Pixelu 10a | NPU poza zakresem ([uzasadnienie](docs/sciezka-npu.md)); bez `uclamp` i zmian zarządcy częstotliwości; przypinanie wątków tylko w ramach cpusetu procesu |
-| Akceleratory | CPU do dekodowania, Mali-G715 przez Vulkan do prefillu | Jak w [architekturze](docs/architektura.md). **Do ponownego rozważenia:** [pomiary](docs/benchmarki.md) pokazują, że GPU dekoduje szybciej i bez dławienia |
-| Stos | C++20, Vulkan 1.3, Python do narzędzi | Jak w [architekturze](docs/architektura.md#wybór-technologii) |
-
-## Decyzje do podjęcia
-
-| Decyzja | Opcje | Na co wpływa |
-| --- | --- | --- |
-| Kierunek po pomiarach | zostać przy LiteRT-LM GPU / własny silnik na GPU z mniejszą liczbą bajtów na token | Cały dalszy plan |
-| Przeznaczenie | narzędzie wiersza poleceń / biblioteka dla aplikacji (Dart FFI, JNI) | Kształt API, ograniczenia cpusetów i pamięci |
-
-## Pochodzenie
-
-Materiał wyjściowy pochodzi z rozmowy z Gemini z 15–16 grudnia 2026. Treści wygenerowane przez model są w [docs/zrodla/](docs/zrodla/README.md) w postaci oryginalnej; pozostałe dokumenty to ich analiza i korekta.
+Materiały sprzed budowy silnika; ich liczby to często szacunki, nie pomiary: [architektura](docs/architektura.md), [plan etapów](docs/plan-etapow.md), [sprzęt i roofline](docs/sprzet-i-roofline.md), [projekty referencyjne](docs/projekty-referencyjne.md), [analiza rozmowy z Gemini](docs/analiza-rozmowy.md), [przegląd szkieletu](docs/przeglad-szkieletu.md), [źródła](docs/zrodla/README.md).
