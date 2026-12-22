@@ -1,0 +1,4 @@
+-keep class io.g4.llm.NativeEngine { *; }
+-keep class io.g4.llm.AnswerListener { *; }
+-keep class * implements io.g4.llm.AnswerListener { *; }
+-keep class io.g4.llm.G4Exception { *; }
