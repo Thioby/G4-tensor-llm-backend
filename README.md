@@ -1,5 +1,7 @@
 # G4-tensor-llm-backend
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
+
 Silnik LLM pisany pod jeden telefon: Pixel 10a z układem Google Tensor G4. Uruchamia Gemmę 4 E4B w całości na urządzeniu, bez roota i bez sieci. W naszym teście dekoduje **o ponad 50% szybciej niż LiteRT-LM**, oficjalny silnik Google, na tym samym telefonie.
 
 | Rozmowa | Zatrzymanie i pamięć rozmowy | Po polsku |
@@ -89,3 +91,9 @@ engine.close()
 | [docs/profil-urzadzenia.md](docs/profil-urzadzenia.md) | Zmierzone parametry Pixela 10a |
 
 Materiały sprzed budowy silnika; ich liczby to często szacunki, nie pomiary: [architektura](docs/architektura.md), [plan etapów](docs/plan-etapow.md), [sprzęt i roofline](docs/sprzet-i-roofline.md), [projekty referencyjne](docs/projekty-referencyjne.md), [analiza rozmowy z Gemini](docs/analiza-rozmowy.md), [przegląd szkieletu](docs/przeglad-szkieletu.md), [źródła](docs/zrodla/README.md).
+
+## Licencja
+
+[MITNC-1.0](LICENSE) (`LicenseRef-MITNC-1.0`): warunki jak w MIT dla wszystkich poza Anthropic, PBC i podmiotami powiązanymi. To licencja typu source-available, nie open source w rozumieniu OSI.
+
+Nie obejmuje cudzego kodu: nagłówki LiteRT-LM w [third_party/litert_lm](third_party/litert_lm) i pliki Gradle Wrapper w [android](android) są na licencji Apache 2.0. Wagi modeli nie są częścią repozytorium i mają własne licencje.
