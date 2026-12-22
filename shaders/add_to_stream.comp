@@ -1,0 +1,61 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "buffers.glsl"
+#include "quantize_block.glsl"
+
+#define BLOCKS 80
+
+layout(local_size_x = BLOCKS) in;
+
+layout(push_constant) uniform Work {
+    Vectors change;
+    Vectors change_norm;
+    Vectors stream;
+    Vectors result;
+    Vectors result_norm;
+    PackedInputs inputs;
+    InputScales input_scales;
+    uint token_count;
+    float scale;
+    float epsilon;
+    uint adds_change;
+    uint normalizes_result;
+};
+
+shared float square_sums[BLOCKS / LANES];
+
+float inverse_rms(vec4 values[VECTORS_PER_BLOCK]) {
+    float squares = 0;
+    [[unroll]] for (uint index = 0; index < VECTORS_PER_BLOCK; ++index) squares += dot(values[index], values[index]);
+    square_sums[gl_SubgroupID] = subgroupAdd(squares);
+    barrier();
+    float total = 0;
+    [[unroll]] for (uint index = 0; index < BLOCKS / LANES; ++index) total += square_sums[index];
+    barrier();
+    return inversesqrt(total / float(BLOCKS * BLOCK_WIDTH) + epsilon);
+}
+
+void main() {
+    const uint token = gl_WorkGroupID.x;
+    const uint block = gl_SubgroupID * LANES + gl_SubgroupInvocationID;
+    const uint first = (token * BLOCKS + block) * VECTORS_PER_BLOCK;
+    const uint first_norm = block * VECTORS_PER_BLOCK;
+    vec4 values[VECTORS_PER_BLOCK];
+    if (adds_change != 0) {
+        [[unroll]] for (uint index = 0; index < VECTORS_PER_BLOCK; ++index) values[index] = change.at[first + index];
+        const float factor = inverse_rms(values);
+        [[unroll]] for (uint index = 0; index < VECTORS_PER_BLOCK; ++index) {
+            values[index] = (values[index] * factor * change_norm.at[first_norm + index] + stream.at[first + index]) * scale;
+            result.at[first + index] = values[index];
+        }
+    } else {
+        [[unroll]] for (uint index = 0; index < VECTORS_PER_BLOCK; ++index) values[index] = stream.at[first + index];
+    }
+    if (normalizes_result != 0) {
+        const float factor = inverse_rms(values);
+        [[unroll]] for (uint index = 0; index < VECTORS_PER_BLOCK; ++index) {
+            values[index] *= factor * result_norm.at[first_norm + index];
+        }
+    }
+    store_quantized_block(inputs, input_scales, block * token_count + token, values);
+}

@@ -1,0 +1,53 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "attention.glsl"
+
+#define POSITIONS_TOGETHER LANES
+
+shared vec4 partial_totals[PARTS][POSITIONS_TOGETHER][TOKENS_TOGETHER];
+
+void main() {
+    const uint lane = gl_SubgroupInvocationID;
+    const uint part = gl_SubgroupID;
+    const uint first_index = gl_WorkGroupID.x * POSITIONS_TOGETHER;
+    const uint token_pair = gl_WorkGroupID.y;
+    const uint memory_head = gl_WorkGroupID.z;
+    const uint query_place = (token_pair * TOKENS_TOGETHER * HEADS + memory_head * HEADS_PER_MEMORY_HEAD) * head_vectors;
+    const uint column = part * LANES + lane;
+    const bool is_wide = head_vectors > PARTS * LANES;
+    f16vec4 near_query[TOKENS_TOGETHER * HEADS_PER_MEMORY_HEAD];
+    f16vec4 far_query[TOKENS_TOGETHER * HEADS_PER_MEMORY_HEAD];
+    [[unroll]] for (uint token = 0; token < TOKENS_TOGETHER; ++token) {
+        [[unroll]] for (uint head = 0; head < HEADS_PER_MEMORY_HEAD; ++head) {
+            const uint place = query_place + (token * HEADS + head) * head_vectors + column;
+            near_query[token * HEADS_PER_MEMORY_HEAD + head] = queries.at[place];
+            far_query[token * HEADS_PER_MEMORY_HEAD + head] = is_wide ? queries.at[place + PARTS * LANES] : f16vec4(0);
+        }
+    }
+    [[dont_unroll]] for (uint index = 0; index < POSITIONS_TOGETHER; ++index) {
+        const uint place = ((first_position + first_index + index) * MEMORY_HEADS + memory_head) * head_vectors + column;
+        const vec4 near_key = vec4(keys.at[place]);
+        const vec4 far_key = is_wide ? vec4(keys.at[place + PARTS * LANES]) : vec4(0);
+        [[unroll]] for (uint token = 0; token < TOKENS_TOGETHER; ++token) {
+            vec4 totals;
+            [[unroll]] for (uint head = 0; head < HEADS_PER_MEMORY_HEAD; ++head) {
+                const uint query = token * HEADS_PER_MEMORY_HEAD + head;
+                totals[head] = dot(near_key, vec4(near_query[query]));
+                if (is_wide) totals[head] += dot(far_key, vec4(far_query[query]));
+            }
+            partial_totals[part][index][token] = subgroupAdd(totals);
+        }
+    }
+    barrier();
+    const uint position_index = first_index + lane;
+    if (part != 0 || position_index >= position_count) return;
+    const uint position = first_position + position_index;
+    const uint target = score_place(position_index, token_pair, memory_head);
+    [[unroll]] for (uint token = 0; token < TOKENS_TOGETHER; ++token) {
+        const vec4 total = partial_totals[0][lane][token] + partial_totals[1][lane][token] +
+                           partial_totals[2][lane][token] + partial_totals[3][lane][token];
+        const uint seen = seen_by_first_token + token_pair * TOKENS_TOGETHER + token;
+        const bool visible = position < seen && position + window >= seen;
+        scores.at[target + token] = visible ? total : vec4(-1e30);
+    }
+}

@@ -2,7 +2,9 @@
 
 #include "activations.hpp"
 #include "attention.hpp"
+#include "gemma4_layer.hpp"
 #include "gguf_file.hpp"
+#include "gpu_layers.hpp"
 #include "kernels.hpp"
 #include "output_shortlist.hpp"
 #include "worker_pool.hpp"
@@ -11,12 +13,11 @@
 #include <chrono>
 #include <cstdint>
 #include <initializer_list>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace g4 {
-
-enum class Phase { LayerInputs, AttentionWeights, Attention, FeedForward, LayerEmbedding, Output, Count };
 
 struct NextToken {
     uint32_t token = 0;
@@ -27,6 +28,8 @@ struct NextToken {
 class Gemma4 {
 public:
     bool load(const GgufFile& file, uint32_t context_tokens, std::string* problem);
+    bool move_layers_to_gpu(WorkerPool& pool, std::string* problem);
+    uint32_t most_tokens_at_once() const { return gpu_layers_ ? GpuLayers::kMostTokens : kMostTokensAtOnce; }
 
     void remember(const uint32_t* tokens, uint32_t token_count, WorkerPool& pool);
     void read(const uint32_t* tokens, uint32_t token_count, WorkerPool& pool);
@@ -51,29 +54,7 @@ public:
     void forget_phase_times() { phase_seconds_.fill(0); }
 
 private:
-    struct Layer {
-        const Tensor* attention_norm = nullptr;
-        const Tensor* query = nullptr;
-        const Tensor* key = nullptr;
-        const Tensor* value = nullptr;
-        const Tensor* attention_output = nullptr;
-        const Tensor* query_norm = nullptr;
-        const Tensor* key_norm = nullptr;
-        const Tensor* post_attention_norm = nullptr;
-        const Tensor* feed_forward_norm = nullptr;
-        const Tensor* gate = nullptr;
-        const Tensor* up = nullptr;
-        const Tensor* down = nullptr;
-        const Tensor* post_feed_forward_norm = nullptr;
-        const Tensor* embedding_gate = nullptr;
-        const Tensor* embedding_projection = nullptr;
-        const Tensor* post_embedding_norm = nullptr;
-        float output_scale = 1.0f;
-        bool sliding = false;
-        uint32_t head_width = 0;
-        uint32_t memory_layer = 0;
-        AttentionMemory memory;
-    };
+    using Layer = Gemma4Layer;
 
     struct Product {
         const Tensor* weights;
@@ -86,6 +67,7 @@ private:
     void multiply(std::initializer_list<Product> products, WorkerPool& pool);
 
     void run_layers(const uint32_t* tokens, uint32_t token_count, uint32_t layer_count, WorkerPool& pool);
+    void run_layers_on_gpu(uint32_t layer_count, WorkerPool& pool);
     void run_attention(Layer& layer, WorkerPool& pool);
     void run_feed_forward(const Layer& layer, WorkerPool& pool);
     void run_layer_embedding(const Layer& layer, uint32_t index, WorkerPool& pool);
@@ -96,6 +78,7 @@ private:
     void charge_time_since_last_charge_to(Phase phase);
 
     std::vector<Layer> layers_;
+    std::unique_ptr<GpuLayers> gpu_layers_;
     const Tensor* token_embedding_ = nullptr;
     const Tensor* layer_token_embedding_ = nullptr;
     Tensor layer_input_projection_;

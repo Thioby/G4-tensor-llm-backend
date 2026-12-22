@@ -49,15 +49,15 @@ public:
         while (finished_workers_.load(std::memory_order_acquire) < workers_.size()) relax();
     }
 
+    static void relax(uint32_t times = 1) {
+#if defined(__aarch64__)
+        for (uint32_t time = 0; time < times; ++time) __asm__ __volatile__("isb");
+#endif
+    }
+
 private:
     using Clock = std::chrono::steady_clock;
     static constexpr auto kSpinBeforeSleeping = std::chrono::milliseconds(2);
-
-    static void relax() {
-#if defined(__aarch64__)
-        __asm__ __volatile__("isb");
-#endif
-    }
 
     void claim_tiles() {
         while (true) {

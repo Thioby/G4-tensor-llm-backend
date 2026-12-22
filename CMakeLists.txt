@@ -17,8 +17,11 @@ add_compile_options(-O3 -fno-exceptions -fno-rtti -Wall -Wextra
                     -march=armv8.2-a+dotprod+fp16+fp16fml+i8mm+bf16)
 add_link_options(-static-libstdc++)
 
-add_executable(g4_run src/g4_run.cpp src/attention.cpp src/drafter.cpp src/embedding_rows.cpp src/gemma4.cpp src/gguf_file.cpp src/kernels.cpp
+add_executable(g4_run src/g4_run.cpp src/attention.cpp src/drafter.cpp src/embedding_rows.cpp src/gemma4.cpp src/gguf_file.cpp
+               src/gpu.cpp src/gpu_layers.cpp src/kernels.cpp
                src/output_shortlist.cpp)
+
+set_source_files_properties(src/gpu.cpp PROPERTIES COMPILE_OPTIONS -Wno-missing-field-initializers)
 
 add_executable(kernel_speed bench/kernel_speed.cpp src/kernels.cpp)
 
@@ -32,13 +35,35 @@ foreach(rows 1 2 4 8)
         set(compiled ${CMAKE_BINARY_DIR}/shaders/q4_r${rows}_t${tokens}.spv)
         add_custom_command(OUTPUT ${compiled}
             COMMAND ${GLSLC} --target-env=vulkan1.3 -O -DROWS=${rows} -DTOKENS=${tokens}
-                    ${CMAKE_SOURCE_DIR}/shaders/multiply_q4.comp -o ${compiled}
-            DEPENDS shaders/multiply_q4.comp)
+                    ${CMAKE_SOURCE_DIR}/bench/multiply_q4.comp -o ${compiled}
+            DEPENDS bench/multiply_q4.comp)
         list(APPEND compiled_shaders ${compiled})
     endforeach()
 endforeach()
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/shaders)
 add_custom_target(shaders ALL DEPENDS ${compiled_shaders})
+
+set(shader_code ${CMAKE_BINARY_DIR}/shader_code)
+file(MAKE_DIRECTORY ${shader_code})
+file(GLOB shader_parts ${CMAKE_SOURCE_DIR}/shaders/*.glsl)
+function(embed_shader source name)
+    add_custom_command(OUTPUT ${shader_code}/${name}.inc
+        COMMAND ${GLSLC} --target-env=vulkan1.3 -O -mfmt=num ${ARGN} ${CMAKE_SOURCE_DIR}/shaders/${source}.comp
+                -o ${shader_code}/${name}.inc
+        DEPENDS shaders/${source}.comp ${shader_parts})
+    target_sources(g4_run PRIVATE ${shader_code}/${name}.inc)
+endfunction()
+foreach(tokens 2 4 6 8)
+    embed_shader(multiply multiply_${tokens} -DTOKENS=${tokens})
+    foreach(parts 4 16)
+        embed_shader(multiply multiply_${tokens}_in_${parts} -DTOKENS=${tokens} -DCOLUMN_PARTS=${parts})
+    endforeach()
+endforeach()
+foreach(shader add_to_stream quantize prepare_heads score_positions softmax mix_values)
+    embed_shader(${shader} ${shader})
+endforeach()
+target_include_directories(g4_run PRIVATE ${shader_code})
+target_link_libraries(g4_run PRIVATE vulkan)
 
 set(LITERT_LM_LIBRARY "" CACHE FILEPATH "libLiteRtLm.so pulled from the device")
 if(LITERT_LM_LIBRARY)

@@ -1,0 +1,38 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "buffers.glsl"
+#include "quantize_block.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(push_constant) uniform Work {
+    Vectors values;
+    Vectors factors;
+    PackedInputs inputs;
+    InputScales input_scales;
+    uint token_count;
+    uint block_count;
+    uint factor_stride;
+    uint factor_offset;
+    uint gates;
+};
+
+vec4 gelu(vec4 x) {
+    const vec4 bent = x * (1.0 + 0.044715 * x * x);
+    return x / (1.0 + exp(min(-1.59576912 * bent, vec4(80.0))));
+}
+
+void main() {
+    const uint place = gl_GlobalInvocationID.x;
+    if (place >= block_count * token_count) return;
+    const uint block = place / token_count;
+    const uint token = place % token_count;
+    const uint first = (token * block_count + block) * VECTORS_PER_BLOCK;
+    const uint first_factor = token * factor_stride + factor_offset + block * VECTORS_PER_BLOCK;
+    vec4 block_values[VECTORS_PER_BLOCK];
+    [[unroll]] for (uint index = 0; index < VECTORS_PER_BLOCK; ++index) {
+        block_values[index] = values.at[first + index];
+        if (gates != 0) block_values[index] = gelu(block_values[index]) * factors.at[first_factor + index];
+    }
+    store_quantized_block(inputs, input_scales, place, block_values);
+}

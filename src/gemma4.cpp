@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 
 namespace g4 {
 
@@ -158,6 +160,15 @@ bool Gemma4::load(const GgufFile& file, uint32_t context_tokens, std::string* pr
     layer_projection_.make_room_for(layer_inputs_width);
     scores_.make_room_for(head_count_ * tiles_covering(context_tokens, kHeadScoresAlignment) * kHeadScoresAlignment);
     for (TokenPair& pair : pairs_) pair.make_room_for(std::max(feed_forward_width_, widest_head_block));
+    return true;
+}
+
+bool Gemma4::move_layers_to_gpu(WorkerPool& pool, std::string* problem) {
+    const Gemma4Shape shape{width_, feed_forward_width_, layer_input_width_, static_cast<uint32_t>(layers_.size()),
+                            head_count_, memory_head_count_, full_head_width_, context_tokens_, window_, epsilon_};
+    gpu_layers_ = std::make_unique<GpuLayers>();
+    if (!gpu_layers_->load(shape, layers_, pool, problem)) return false;
+    for (uint32_t index = 0; index + 2 < layers_with_memory_; ++index) layers_[index].memory = {};
     return true;
 }
 
@@ -442,11 +453,39 @@ void Gemma4::run_layer_embedding(const Layer& layer, uint32_t index, WorkerPool&
     charge_time_since_last_charge_to(Phase::LayerEmbedding);
 }
 
+void Gemma4::run_layers_on_gpu(uint32_t layer_count, WorkerPool& pool) {
+    pool.for_each_tile(token_count_, [&](uint32_t token) {
+        std::copy_n(stream_.of(token), width_, gpu_layers_->stream_of(token));
+        std::copy_n(layer_inputs_.of(token), layer_inputs_.width(), gpu_layers_->layer_inputs_of(token));
+        gpu_layers_->set_rotation(true, token, sliding_rotations_[token]);
+        gpu_layers_->set_rotation(false, token, full_rotations_[token]);
+    });
+    charge_time_since_last_charge_to(Phase::LayerInputs);
+    if (!gpu_layers_->run(position_, token_count_, layer_count, pool)) {
+        std::fprintf(stderr, "GPU stopped responding\n");
+        std::abort();
+    }
+    for (Phase phase : {Phase::AttentionWeights, Phase::Attention, Phase::FeedForward, Phase::LayerEmbedding}) {
+        phase_seconds_[static_cast<size_t>(phase)] += gpu_layers_->seconds_in(phase);
+    }
+    last_charge_ = std::chrono::steady_clock::now();
+    for (uint32_t index = layers_with_memory_ - 2; index < layers_with_memory_; ++index) {
+        gpu_layers_->copy_memory(index, position_, token_count_, layers_[index].memory);
+    }
+    pool.for_each_tile(token_count_, [&](uint32_t token) {
+        std::copy_n(gpu_layers_->stream_of(token), width_, stream_.of(token));
+    });
+}
+
 void Gemma4::run_layers(const uint32_t* tokens, uint32_t token_count, uint32_t layer_count, WorkerPool& pool) {
     last_charge_ = std::chrono::steady_clock::now();
     token_count_ = token_count;
     prepare_layer_inputs(tokens, pool);
     charge_time_since_last_charge_to(Phase::LayerInputs);
+    if (gpu_layers_) {
+        run_layers_on_gpu(layer_count, pool);
+        return;
+    }
     for (uint32_t index = 0; index < layer_count; ++index) {
         run_attention(layers_[index], pool);
         run_feed_forward(layers_[index], pool);

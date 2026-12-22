@@ -21,7 +21,7 @@ struct Options {
     std::string model_path;
     std::string drafter_path;
     uint32_t draft_tokens = 7;
-    float draft_chance = 0.55f;
+    float draft_chance = -1.0f;
     uint32_t prefill_batch = g4::kMostTokensAtOnce;
     std::vector<uint32_t> prompt = {2};
     uint32_t prefill_tokens = 0;
@@ -33,6 +33,7 @@ struct Options {
     uint32_t tile_kilobytes = 64;
     bool show_shortlist_ranks = false;
     bool show_text = false;
+    bool gpu = false;
     bool show_leads = false;
     bool show_drafts = false;
 };
@@ -55,6 +56,10 @@ Options parse(int argc, char** argv) {
     Options options;
     for (int index = 1; index < argc; ++index) {
         const std::string flag = argv[index];
+        if (flag == "--gpu") {
+            options.gpu = true;
+            continue;
+        }
         if (flag == "--show-text") {
             options.show_text = true;
             continue;
@@ -129,7 +134,7 @@ long resident_megabytes() {
 }
 
 int main(int argc, char** argv) {
-    const Options options = parse(argc, argv);
+    Options options = parse(argc, argv);
 
     g4::GgufFile file;
     if (!file.open(options.model_path)) {
@@ -161,6 +166,14 @@ int main(int argc, char** argv) {
 
     model.read_weights_in_tiles_of(options.tile_kilobytes * 1024);
     if (options.output_candidates > 0) model.shortlist_output_rows(options.output_candidates, pool);
+
+    if (options.gpu && !model.move_layers_to_gpu(pool, &problem)) {
+        std::fprintf(stderr, "cannot use GPU: %s\n", problem.c_str());
+        return 1;
+    }
+    if (options.draft_chance < 0) options.draft_chance = options.gpu ? 0.35f : 0.55f;
+    options.prefill_batch = std::min(options.prefill_batch, model.most_tokens_at_once());
+    options.draft_tokens = std::min(options.draft_tokens, model.most_tokens_at_once() - 1);
 
     const auto prefill_started = Clock::now();
     const uint32_t remembered = static_cast<uint32_t>(options.prompt.size()) - 1;

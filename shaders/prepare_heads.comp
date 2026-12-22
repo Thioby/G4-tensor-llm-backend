@@ -1,0 +1,85 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "buffers.glsl"
+
+#define THREADS 32
+
+layout(local_size_x = THREADS) in;
+
+layout(push_constant) uniform Work {
+    Vectors query_products;
+    Vectors key_products;
+    Vectors value_products;
+    Vectors query_norm;
+    Vectors key_norm;
+    Vectors rotations;
+    HalfVectors queries;
+    HalfVectors keys;
+    HalfVectors values;
+    uint head_vectors;
+    uint first_position;
+    float epsilon;
+};
+
+shared float square_sums[THREADS / LANES];
+
+void main() {
+    const uint item = gl_WorkGroupID.x;
+    const uint token = gl_WorkGroupID.y;
+    const uint thread = gl_SubgroupID * LANES + gl_SubgroupInvocationID;
+    const bool is_query = item < HEADS;
+    const bool is_key = !is_query && item < HEADS + MEMORY_HEADS;
+    const uint head = is_query ? item : (item - HEADS) % MEMORY_HEADS;
+    const uint half_vectors = head_vectors / 2;
+    const uint steps = half_vectors / THREADS;
+    const uint source = (token * (is_query ? HEADS : MEMORY_HEADS) + head) * head_vectors;
+    const uint target = is_query ? source : ((first_position + token) * MEMORY_HEADS + head) * head_vectors;
+
+    vec4 early[2];
+    vec4 late[2];
+    float squares = 0;
+    [[unroll]] for (uint index = 0; index < 2; ++index) {
+        if (index >= steps) break;
+        const uint place = source + thread + index * THREADS;
+        if (is_query) {
+            early[index] = query_products.at[place];
+            late[index] = query_products.at[place + half_vectors];
+        } else if (is_key) {
+            early[index] = key_products.at[place];
+            late[index] = key_products.at[place + half_vectors];
+        } else {
+            early[index] = value_products.at[place];
+            late[index] = value_products.at[place + half_vectors];
+        }
+        squares += dot(early[index], early[index]) + dot(late[index], late[index]);
+    }
+    square_sums[gl_SubgroupID] = subgroupAdd(squares);
+    barrier();
+    const float factor = inversesqrt((square_sums[0] + square_sums[1]) / float(head_vectors * 4) + epsilon);
+
+    [[unroll]] for (uint index = 0; index < 2; ++index) {
+        if (index >= steps) break;
+        const uint place = thread + index * THREADS;
+        vec4 front = early[index] * factor;
+        vec4 back = late[index] * factor;
+        if (is_query || is_key) {
+            front *= is_query ? query_norm.at[place] : key_norm.at[place];
+            back *= is_query ? query_norm.at[place + half_vectors] : key_norm.at[place + half_vectors];
+            const vec4 cosines = rotations.at[token * head_vectors + place];
+            const vec4 sines = rotations.at[token * head_vectors + half_vectors + place];
+            const vec4 turned = front * cosines - back * sines;
+            back = front * sines + back * cosines;
+            front = turned;
+        }
+        if (is_query) {
+            queries.at[target + place] = f16vec4(front);
+            queries.at[target + place + half_vectors] = f16vec4(back);
+        } else if (is_key) {
+            keys.at[target + place] = f16vec4(front);
+            keys.at[target + place + half_vectors] = f16vec4(back);
+        } else {
+            values.at[target + place] = f16vec4(front);
+            values.at[target + place + half_vectors] = f16vec4(back);
+        }
+    }
+}
