@@ -1,0 +1,46 @@
+{
+ "name": "exploration/resume-simpleperf",
+ "note": "simpleperf counters",
+ "started_at": "2026-12-22T09:19:04",
+ "device": {
+  "model": "Pixel 10a",
+  "soc": "Tensor G4",
+  "android": "17",
+  "build": "CP2A.260605.012"
+ },
+ "memory_before": {
+  "MemAvailable_mb": 3729,
+  "SwapFree_mb": 1736
+ },
+ "temperatures_before": {
+  "G3D": 39.0,
+  "MID": 40.0,
+  "LITTLE": 40.0,
+  "VIRTUAL-SKIN": 32.7,
+  "BIG": 39.0
+ },
+ "command": "simpleperf stat --per-core -e cpu-cycles,instructions,stalled-cycles-backend,stalled-cycles-frontend ./g4_run --model models/gemma-4-E4B-it-Q4_0.gguf --tokens 2,818,4083,529,506,10995,23436,12502,607 --threads 4 --output-candidates 4096 --generate 96; simpleperf record -e cpu-cycles -o cache/perf.data ./g4_run --model models/gemma-4-E4B-it-Q4_0.gguf --tokens 2,818,4083,529,506,10995,23436,12502,607 --threads 4 --output-candidates 4096 --generate 96 > /dev/null; simpleperf report -i cache/perf.data --sort symbol | head -40",
+ "seconds": 0.6,
+ "output": [
+  "simpleperf E event_selection_set.cpp:312] Can't record kernel samples. Please try `-e cpu-cycles:u` instead.",
+  "simpleperf E event_selection_set.cpp:312] Can't record kernel samples. Please try `-e cpu-cycles:u` instead.",
+  "simpleperf E record_file_reader.cpp:88] failed to open record file 'cache/perf.data': No such file or directory"
+ ],
+ "memory_after": {
+  "MemAvailable_mb": 3720,
+  "SwapFree_mb": 1737
+ },
+ "samples": [
+  {
+   "at_s": 0.0,
+   "G3D": 39.0,
+   "MID": 40.0,
+   "LITTLE": 40.0,
+   "VIRTUAL-SKIN": 32.7,
+   "BIG": 39.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  }
+ ]
+}

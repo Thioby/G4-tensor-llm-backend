@@ -1,0 +1,312 @@
+{
+ "name": "compare/litertlm-gpu-speculative",
+ "note": "Gemma 4 E4B, chat prompt, 256 decode, 3 runs with 20 s pauses, POS closed, on charger, start at cores <= 45 C and skin <= 33 C",
+ "started_at": "2026-12-22T09:52:51",
+ "device": {
+  "model": "Pixel 10a",
+  "soc": "Tensor G4",
+  "android": "17",
+  "build": "CP2A.260605.012"
+ },
+ "memory_before": {
+  "MemAvailable_mb": 3891,
+  "SwapFree_mb": 1440
+ },
+ "temperatures_before": {
+  "G3D": 36.0,
+  "MID": 37.0,
+  "LITTLE": 36.0,
+  "VIRTUAL-SKIN": 33.0,
+  "BIG": 36.0
+ },
+ "command": "./litertlm_baseline --model models/gemma-4-E4B-it.litertlm --backend gpu --cache-dir /data/local/tmp/g4bench/cache --max-output-tokens 256 --speculative on --runs 3 --pause-seconds 20",
+ "seconds": 115.2,
+ "output": [
+  "INFO: Loaded OpenCL library with dlopen.",
+  {
+   "run": 0,
+   "backend": "gpu",
+   "speculative": "on",
+   "threads": 0,
+   "load_s": 10.49,
+   "engine_init_s": 10.47,
+   "wall_s": 22.21,
+   "first_token_s": 0.634,
+   "prefill_tokens": 20,
+   "prefill_tok_per_s": 36.39,
+   "decode_tokens": 256,
+   "decode_tok_per_s": 11.87,
+   "rss_mb": 2326,
+   "peak_rss_mb": 2412
+  },
+  {
+   "run": 1,
+   "backend": "gpu",
+   "speculative": "on",
+   "threads": 0,
+   "load_s": 10.49,
+   "engine_init_s": 10.47,
+   "wall_s": 19.73,
+   "first_token_s": 0.462,
+   "prefill_tokens": 20,
+   "prefill_tok_per_s": 51.6,
+   "decode_tokens": 256,
+   "decode_tok_per_s": 13.38,
+   "rss_mb": 2184,
+   "peak_rss_mb": 2412
+  },
+  {
+   "run": 2,
+   "backend": "gpu",
+   "speculative": "on",
+   "threads": 0,
+   "load_s": 10.49,
+   "engine_init_s": 10.47,
+   "wall_s": 19.57,
+   "first_token_s": 0.47,
+   "prefill_tokens": 20,
+   "prefill_tok_per_s": 50.52,
+   "decode_tokens": 256,
+   "decode_tok_per_s": 13.5,
+   "rss_mb": 2184,
+   "peak_rss_mb": 2412
+  }
+ ],
+ "memory_after": {
+  "MemAvailable_mb": 4208,
+  "SwapFree_mb": 1595
+ },
+ "samples": [
+  {
+   "at_s": 0.0,
+   "G3D": 36.0,
+   "MID": 36.0,
+   "LITTLE": 36.0,
+   "VIRTUAL-SKIN": 32.9,
+   "BIG": 37.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 5.7,
+   "G3D": 39.0,
+   "MID": 45.0,
+   "LITTLE": 42.0,
+   "VIRTUAL-SKIN": 32.7,
+   "BIG": 41.0,
+   "little_khz": 820000,
+   "mid_khz": 2367000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 11.3,
+   "G3D": 45.0,
+   "MID": 56.0,
+   "LITTLE": 55.0,
+   "VIRTUAL-SKIN": 32.7,
+   "BIG": 74.0,
+   "little_khz": 1425000,
+   "mid_khz": 2600000,
+   "big_khz": 3105000
+  },
+  {
+   "at_s": 16.9,
+   "G3D": 52.0,
+   "MID": 46.0,
+   "LITTLE": 46.0,
+   "VIRTUAL-SKIN": 32.7,
+   "BIG": 48.0,
+   "little_khz": 820000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 22.5,
+   "G3D": 54.0,
+   "MID": 47.0,
+   "LITTLE": 48.0,
+   "VIRTUAL-SKIN": 33.0,
+   "BIG": 50.0,
+   "little_khz": 820000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 28.2,
+   "G3D": 56.0,
+   "MID": 49.0,
+   "LITTLE": 49.0,
+   "VIRTUAL-SKIN": 33.3,
+   "BIG": 53.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 33.7,
+   "G3D": 58.0,
+   "MID": 50.0,
+   "LITTLE": 51.0,
+   "VIRTUAL-SKIN": 33.7,
+   "BIG": 53.0,
+   "little_khz": 1197000,
+   "mid_khz": 357000,
+   "big_khz": 1164000
+  },
+  {
+   "at_s": 39.3,
+   "G3D": 44.0,
+   "MID": 43.0,
+   "LITTLE": 44.0,
+   "VIRTUAL-SKIN": 33.4,
+   "BIG": 44.0,
+   "little_khz": 1328000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 45.0,
+   "G3D": 41.0,
+   "MID": 40.0,
+   "LITTLE": 41.0,
+   "VIRTUAL-SKIN": 32.7,
+   "BIG": 41.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 50.6,
+   "G3D": 40.0,
+   "MID": 40.0,
+   "LITTLE": 40.0,
+   "VIRTUAL-SKIN": 32.4,
+   "BIG": 40.0,
+   "little_khz": 1197000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 56.2,
+   "G3D": 48.0,
+   "MID": 43.0,
+   "LITTLE": 43.0,
+   "VIRTUAL-SKIN": 32.3,
+   "BIG": 45.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 61.8,
+   "G3D": 53.0,
+   "MID": 47.0,
+   "LITTLE": 48.0,
+   "VIRTUAL-SKIN": 32.0,
+   "BIG": 49.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 67.4,
+   "G3D": 56.0,
+   "MID": 49.0,
+   "LITTLE": 50.0,
+   "VIRTUAL-SKIN": 32.3,
+   "BIG": 52.0,
+   "little_khz": 1197000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 73.0,
+   "G3D": 56.0,
+   "MID": 50.0,
+   "LITTLE": 51.0,
+   "VIRTUAL-SKIN": 33.1,
+   "BIG": 53.0,
+   "little_khz": 820000,
+   "mid_khz": 578000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 78.5,
+   "G3D": 44.0,
+   "MID": 44.0,
+   "LITTLE": 44.0,
+   "VIRTUAL-SKIN": 33.5,
+   "BIG": 44.0,
+   "little_khz": 1197000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 84.1,
+   "G3D": 41.0,
+   "MID": 40.0,
+   "LITTLE": 41.0,
+   "VIRTUAL-SKIN": 33.6,
+   "BIG": 42.0,
+   "little_khz": 820000,
+   "mid_khz": 648000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 89.7,
+   "G3D": 39.0,
+   "MID": 40.0,
+   "LITTLE": 39.0,
+   "VIRTUAL-SKIN": 33.5,
+   "BIG": 40.0,
+   "little_khz": 1197000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 95.3,
+   "G3D": 48.0,
+   "MID": 42.0,
+   "LITTLE": 42.0,
+   "VIRTUAL-SKIN": 32.5,
+   "BIG": 46.0,
+   "little_khz": 820000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 100.8,
+   "G3D": 53.0,
+   "MID": 46.0,
+   "LITTLE": 48.0,
+   "VIRTUAL-SKIN": 32.2,
+   "BIG": 49.0,
+   "little_khz": 1197000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 106.5,
+   "G3D": 55.0,
+   "MID": 49.0,
+   "LITTLE": 49.0,
+   "VIRTUAL-SKIN": 32.6,
+   "BIG": 51.0,
+   "little_khz": 1098000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  },
+  {
+   "at_s": 112.1,
+   "G3D": 60.0,
+   "MID": 49.0,
+   "LITTLE": 51.0,
+   "VIRTUAL-SKIN": 32.8,
+   "BIG": 53.0,
+   "little_khz": 1197000,
+   "mid_khz": 357000,
+   "big_khz": 700000
+  }
+ ]
+}
