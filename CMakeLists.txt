@@ -17,9 +17,15 @@ add_compile_options(-O3 -fno-exceptions -fno-rtti -Wall -Wextra
                     -march=armv8.2-a+dotprod+fp16+fp16fml+i8mm+bf16)
 add_link_options(-static-libstdc++)
 
-add_executable(g4_run src/g4_run.cpp src/attention.cpp src/drafter.cpp src/embedding_rows.cpp src/gemma4.cpp src/gguf_file.cpp
-               src/gpu.cpp src/gpu_layers.cpp src/kernels.cpp
-               src/output_shortlist.cpp)
+add_library(g4_engine STATIC src/attention.cpp src/chat_format.cpp src/drafter.cpp src/embedding_rows.cpp src/gemma4.cpp
+            src/gguf_file.cpp src/gpu.cpp src/gpu_layers.cpp src/kernels.cpp src/output_shortlist.cpp src/sampler.cpp
+            src/tokenizer.cpp)
+
+add_executable(g4_run src/g4_run.cpp)
+target_link_libraries(g4_run PRIVATE g4_engine)
+
+add_executable(g4_chat src/g4_chat.cpp)
+target_link_libraries(g4_chat PRIVATE g4_engine)
 
 set_source_files_properties(src/gpu.cpp PROPERTIES COMPILE_OPTIONS -Wno-missing-field-initializers)
 
@@ -51,7 +57,7 @@ function(embed_shader source name)
         COMMAND ${GLSLC} --target-env=vulkan1.3 -O -mfmt=num ${ARGN} ${CMAKE_SOURCE_DIR}/shaders/${source}.comp
                 -o ${shader_code}/${name}.inc
         DEPENDS shaders/${source}.comp ${shader_parts})
-    target_sources(g4_run PRIVATE ${shader_code}/${name}.inc)
+    target_sources(g4_engine PRIVATE ${shader_code}/${name}.inc)
 endfunction()
 foreach(tokens 2 4 6 8)
     embed_shader(multiply multiply_${tokens} -DTOKENS=${tokens})
@@ -65,7 +71,7 @@ function(embed_matrix_shader source name)
         COMMAND ${GLSLANG} --quiet -V --target-env vulkan1.3 -Os -x ${ARGN} ${CMAKE_SOURCE_DIR}/shaders/${source}.comp
                 -o ${shader_code}/${name}.inc
         DEPENDS shaders/${source}.comp ${shader_parts})
-    target_sources(g4_run PRIVATE ${shader_code}/${name}.inc)
+    target_sources(g4_engine PRIVATE ${shader_code}/${name}.inc)
 endfunction()
 foreach(parts 2 4)
     embed_matrix_shader(multiply_prompt multiply_prompt_${parts} -DTOKEN_PARTS=${parts})
@@ -76,8 +82,8 @@ embed_shader(quantize quantize_prompt -DFOR_PROMPT)
 foreach(shader add_to_stream quantize prepare_heads score_positions softmax mix_values)
     embed_shader(${shader} ${shader})
 endforeach()
-target_include_directories(g4_run PRIVATE ${shader_code})
-target_link_libraries(g4_run PRIVATE vulkan)
+target_include_directories(g4_engine PRIVATE ${shader_code})
+target_link_libraries(g4_engine PUBLIC vulkan)
 
 set(LITERT_LM_LIBRARY "" CACHE FILEPATH "libLiteRtLm.so pulled from the device")
 if(LITERT_LM_LIBRARY)

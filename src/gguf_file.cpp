@@ -118,17 +118,18 @@ bool GgufFile::open(const std::string& path) {
         const std::string key(cursor.read_text());
         const uint32_t type = cursor.read<uint32_t>();
         if (type == kString) {
-            cursor.read_text();
+            texts_[key] = cursor.read_text();
         } else if (type == kArray) {
             const uint32_t element_type = cursor.read<uint32_t>();
             const uint64_t count = cursor.read<uint64_t>();
-            const bool keeps_token_texts = key == "tokenizer.ggml.tokens" && element_type == kString;
-            if (keeps_token_texts) token_texts_.reserve(count);
+            std::vector<std::string_view>* kept_texts = nullptr;
+            if (element_type == kString && key == "tokenizer.ggml.tokens") kept_texts = &token_texts_;
+            if (element_type == kString && key == "tokenizer.ggml.merges") kept_texts = &token_merges_;
             std::vector<double> kept;
             for (uint64_t element = 0; element < count && !cursor.overran(); ++element) {
                 if (element_type == kString) {
                     const std::string_view text = cursor.read_text();
-                    if (keeps_token_texts) token_texts_.push_back(text);
+                    if (kept_texts) kept_texts->push_back(text);
                 } else {
                     const double value = cursor.read_number(element_type);
                     if (count <= kLongestArrayKept) kept.push_back(value);
@@ -186,6 +187,11 @@ const std::vector<double>& GgufFile::numbers(const std::string& key) const {
     static const std::vector<double> none;
     const auto found = short_arrays_.find(key);
     return found == short_arrays_.end() ? none : found->second;
+}
+
+std::string_view GgufFile::text(const std::string& key) const {
+    const auto found = texts_.find(key);
+    return found == texts_.end() ? std::string_view{} : found->second;
 }
 
 std::string_view GgufFile::token_text(uint32_t token) const {

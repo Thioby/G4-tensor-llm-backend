@@ -56,6 +56,7 @@ bool Gemma4::load(const GgufFile& file, uint32_t context_tokens, std::string* pr
     epsilon_ = static_cast<float>(setting("attention.layer_norm_rms_epsilon"));
     full_frequency_base_ = static_cast<float>(setting("rope.freq_base"));
     sliding_frequency_base_ = static_cast<float>(setting("rope.freq_base_swa"));
+    logit_cap_ = static_cast<float>(setting("final_logit_softcapping"));
     context_tokens_ = context_tokens;
 
     const uint32_t first_layer_without_memory =
@@ -376,12 +377,27 @@ void Gemma4::shortlist_output_rows(uint32_t candidates, WorkerPool& pool) {
     weight_bytes_read_per_pass_ -= token_embedding_->bytes;
 }
 
+void Gemma4::gather_candidates(uint32_t token, std::vector<std::vector<Candidate>>& in_tiles) {
+    std::vector<Candidate>& all = candidates_[token];
+    all.clear();
+    for (size_t place = token; place < in_tiles.size(); place += token_count_) {
+        all.insert(all.end(), in_tiles[place].begin(), in_tiles[place].end());
+    }
+    const size_t kept = std::min<size_t>(kept_candidates_, all.size());
+    std::partial_sort(all.begin(), all.begin() + kept, all.end(),
+                      [](const Candidate& left, const Candidate& right) { return left.logit > right.logit; });
+    all.resize(kept);
+    if (logit_cap_ <= 0) return;
+    for (Candidate& candidate : all) candidate.logit = logit_cap_ * std::tanh(candidate.logit / logit_cap_);
+}
+
 void Gemma4::choose_next_tokens(uint32_t first_token, uint32_t last_token, WorkerPool& pool) {
     if (output_candidates_ > 0) output_shortlist_.estimate(normalized_, first_token, last_token, output_candidates_, pool);
 
     const uint32_t tile_count = tiles_covering(vocabulary_size_, kOutputRowsPerTile);
     const NextToken nothing{0, -INFINITY, -INFINITY};
     std::vector<NextToken> best_in_tile(static_cast<size_t>(tile_count) * token_count_, nothing);
+    std::vector<std::vector<Candidate>> candidates_in_tile(kept_candidates_ > 0 ? best_in_tile.size() : 0);
     pool.for_each_tile(tile_count, [&](uint32_t tile) {
         const uint32_t last = std::min(vocabulary_size_, (tile + 1) * kOutputRowsPerTile);
         for (uint32_t first = tile * kOutputRowsPerTile; first < last; first += kOutputRowsReadTogether) {
@@ -389,13 +405,17 @@ void Gemma4::choose_next_tokens(uint32_t first_token, uint32_t last_token, Worke
                 NextToken& best = best_in_tile[static_cast<size_t>(tile) * token_count_ + token];
                 for (uint32_t row = first; row < std::min(last, first + kOutputRowsReadTogether); ++row) {
                     if (output_candidates_ > 0 && !output_shortlist_.is_likely(token, row)) continue;
-                    keep_better(best, row, dot_with_embedding_row(*token_embedding_, row, pairs_[token / 2], token % 2));
+                    const float logit = dot_with_embedding_row(*token_embedding_, row, pairs_[token / 2], token % 2);
+                    keep_better(best, row, logit);
+                    if (kept_candidates_ == 0) continue;
+                    candidates_in_tile[static_cast<size_t>(tile) * token_count_ + token].push_back({row, logit});
                 }
             }
         }
     });
     for (uint32_t token = first_token; token < last_token; ++token) {
         next_[token] = nothing;
+        if (kept_candidates_ > 0) gather_candidates(token, candidates_in_tile);
         for (uint32_t tile = 0; tile < tile_count; ++tile) {
             const NextToken& candidate = best_in_tile[static_cast<size_t>(tile) * token_count_ + token];
             keep_better(next_[token], candidate.token, candidate.logit);

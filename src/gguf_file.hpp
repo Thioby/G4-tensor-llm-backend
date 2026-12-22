@@ -29,7 +29,10 @@ public:
     const Tensor* tensor(const std::string& name) const;
     double number(const std::string& key, double fallback = 0) const;
     const std::vector<double>& numbers(const std::string& key) const;
+    std::string_view text(const std::string& key) const;
     std::string_view token_text(uint32_t token) const;
+    uint32_t token_count() const { return static_cast<uint32_t>(token_texts_.size()); }
+    const std::vector<std::string_view>& token_merges() const { return token_merges_; }
 
 private:
     const uint8_t* mapped_ = nullptr;
@@ -37,7 +40,9 @@ private:
     std::unordered_map<std::string, double> scalars_;
     std::unordered_map<std::string, std::vector<double>> short_arrays_;
     std::unordered_map<std::string, Tensor> tensors_;
+    std::unordered_map<std::string, std::string_view> texts_;
     std::vector<std::string_view> token_texts_;
+    std::vector<std::string_view> token_merges_;
 };
 
 }

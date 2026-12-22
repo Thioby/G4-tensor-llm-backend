@@ -65,4 +65,15 @@ inline bool pin_this_thread_to(int core) {
 #endif
 }
 
+inline std::vector<int> fastest_cores(uint32_t wanted_threads) {
+    std::vector<int> cores;
+    const auto clusters = clusters_fastest_first();
+    for (size_t cluster = 0; cluster < clusters.size() && cluster < 2; ++cluster) {
+        cores.insert(cores.end(), clusters[cluster].cores.begin(), clusters[cluster].cores.end());
+    }
+    if (cores.empty()) cores.assign(wanted_threads ? wanted_threads : 4, 0);
+    if (wanted_threads && wanted_threads < cores.size()) cores.resize(wanted_threads);
+    return cores;
+}
+
 }

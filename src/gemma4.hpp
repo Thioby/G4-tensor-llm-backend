@@ -7,6 +7,7 @@
 #include "gpu_layers.hpp"
 #include "kernels.hpp"
 #include "output_shortlist.hpp"
+#include "sampler.hpp"
 #include "worker_pool.hpp"
 
 #include <algorithm>
@@ -37,7 +38,10 @@ public:
     void forget_last(uint32_t token_count) { position_ -= token_count; }
 
     const NextToken& next_after(uint32_t index, WorkerPool& pool);
+    void keep_candidates(uint32_t count) { kept_candidates_ = count; }
+    const std::vector<Candidate>& candidates_after(uint32_t index) const { return candidates_[index]; }
     const float* hidden_after(uint32_t index) const { return normalized_.of(index); }
+    float draft_chance_worth_reading() const { return gpu_layers_ ? 0.35f : 0.55f; }
     void embed(uint32_t token, float* output) const;
 
     uint32_t position() const { return position_; }
@@ -79,6 +83,7 @@ private:
     void prepare_layer_inputs(const uint32_t* tokens, WorkerPool& pool);
     void rotate_and_store(Layer& layer, uint32_t token);
     void attend(const Layer& layer, WorkerPool& pool);
+    void gather_candidates(uint32_t token, std::vector<std::vector<Candidate>>& in_tiles);
     void choose_next_tokens(uint32_t first, uint32_t last, WorkerPool& pool);
     void charge_time_since_last_charge_to(Phase phase);
 
@@ -131,6 +136,9 @@ private:
     std::array<RotationTable, kMostPromptTokensAtOnce> sliding_rotations_;
     std::array<TokenPair, kMostTokensAtOnce / 2> pairs_;
     std::array<NextToken, kMostTokensAtOnce> next_;
+    std::array<std::vector<Candidate>, kMostTokensAtOnce> candidates_;
+    uint32_t kept_candidates_ = 0;
+    float logit_cap_ = 0;
     uint32_t chosen_count_ = 0;
 
     std::array<double, static_cast<size_t>(Phase::Count)> phase_seconds_{};
