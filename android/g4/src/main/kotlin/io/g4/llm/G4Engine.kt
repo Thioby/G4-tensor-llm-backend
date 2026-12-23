@@ -21,6 +21,8 @@ data class Sampling(
     val seed: Long = Random.nextLong(),
 )
 
+data class JsonField(val name: String, val choices: List<String> = emptyList())
+
 data class AnswerSpeed(
     val readTokens: Int,
     val readingSeconds: Double,
@@ -45,11 +47,41 @@ class G4Engine private constructor(private val thread: ExecutorCoroutineDispatch
     }
 
     fun ask(question: String, longestAnswer: Int = 1024, onFinished: (AnswerSpeed) -> Unit = {}): Flow<String> =
+        answerFrom(onFinished) { listener ->
+            NativeEngine.answer(openHandle(), question.encodeToByteArray(), longestAnswer, listener)
+        }
+
+    suspend fun learnStart(systemMessage: String?) = withContext(thread) {
+        NativeEngine.learnStart(openHandle(), systemMessage?.encodeToByteArray())
+    }
+
+    fun askOnce(
+        prompt: String,
+        systemMessage: String? = null,
+        jsonFields: List<JsonField> = emptyList(),
+        longestAnswer: Int = 256,
+        sampling: Sampling = Sampling(temperature = 0f),
+        onFinished: (AnswerSpeed) -> Unit = {},
+    ): Flow<String> = answerFrom(onFinished) { listener ->
+        NativeEngine.answerOnce(
+            openHandle(),
+            systemMessage?.encodeToByteArray(),
+            prompt.encodeToByteArray(),
+            jsonFields.map { it.name.encodeToByteArray() }.toTypedArray(),
+            jsonFields.map { field -> field.choices.map(String::encodeToByteArray).toTypedArray() }.toTypedArray(),
+            longestAnswer,
+            sampling.temperature ?: -1f,
+            sampling.topK ?: 0,
+            sampling.topP ?: 0f,
+            sampling.seed,
+            listener,
+        )
+    }
+
+    private fun answerFrom(onFinished: (AnswerSpeed) -> Unit, answer: (AnswerListener) -> DoubleArray): Flow<String> =
         channelFlow {
             withContext(thread) {
-                val numbers = NativeEngine.answer(openHandle(), question.encodeToByteArray(), longestAnswer) { text ->
-                    isActive && trySendBlocking(text.decodeToString()).isSuccess
-                }
+                val numbers = answer { text -> isActive && trySendBlocking(text.decodeToString()).isSuccess }
                 onFinished(AnswerSpeed(numbers[0].toInt(), numbers[1], numbers[2].toInt(), numbers[3]))
             }
         }

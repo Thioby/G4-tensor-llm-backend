@@ -92,6 +92,13 @@ engine.ask("Why is the sky blue?").collect { part -> print(part) }
 engine.close()
 ```
 
+Single requests without history can also return JSON with fixed fields:
+
+```kotlin
+val fields = listOf(JsonField("target", choices = listOf("help", "search")), JsonField("query"))
+engine.askOnce("Where is my order?", systemMessage = "Route the message.", jsonFields = fields).collect { part -> print(part) }
+```
+
 ## Limits
 
 - Only Gemma 4 E2B and E4B in `Q4_0`, and only text: no images, audio, tools or thinking mode.

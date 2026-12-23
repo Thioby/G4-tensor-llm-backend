@@ -22,6 +22,22 @@ internal object NativeEngine {
 
     external fun answer(handle: Long, question: ByteArray, longestAnswer: Int, listener: AnswerListener): DoubleArray
 
+    external fun learnStart(handle: Long, systemMessage: ByteArray?)
+
+    external fun answerOnce(
+        handle: Long,
+        systemMessage: ByteArray?,
+        prompt: ByteArray,
+        fieldNames: Array<ByteArray>,
+        fieldChoices: Array<Array<ByteArray>>,
+        longestAnswer: Int,
+        temperature: Float,
+        topK: Int,
+        topP: Float,
+        seed: Long,
+        listener: AnswerListener,
+    ): DoubleArray
+
     external fun contextTokensLeft(handle: Long): Int
 
     external fun close(handle: Long)
