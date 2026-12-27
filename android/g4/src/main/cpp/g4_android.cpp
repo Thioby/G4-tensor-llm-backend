@@ -98,7 +98,8 @@ jdoubleArray answer_to(JNIEnv* env, jobject listener, const Answer& answer) {
 extern "C" {
 
 JNIEXPORT jlong JNICALL Java_io_g4_llm_NativeEngine_open(JNIEnv* env, jobject, jbyteArray model_path,
-                                                        jbyteArray drafter_path, jint context_tokens, jboolean gpu) {
+                                                        jbyteArray drafter_path, jbyteArray stored_starts_directory,
+                                                        jint context_tokens, jboolean gpu) {
     if (!processor_has_needed_instructions()) {
         throw_problem(env, "this processor has no i8mm, bf16 or fp16fml instructions");
         return 0;
@@ -106,6 +107,7 @@ JNIEXPORT jlong JNICALL Java_io_g4_llm_NativeEngine_open(JNIEnv* env, jobject, j
     g4::EngineSettings settings;
     settings.model_path = text_from(env, model_path);
     settings.drafter_path = text_from(env, drafter_path);
+    settings.stored_starts_directory = text_from(env, stored_starts_directory);
     settings.context_tokens = static_cast<uint32_t>(context_tokens);
     settings.gpu = gpu;
     auto engine = std::make_unique<g4::ChatEngine>();
@@ -137,14 +139,16 @@ JNIEXPORT void JNICALL Java_io_g4_llm_NativeEngine_learnStart(JNIEnv* env, jobje
 }
 
 JNIEXPORT jdoubleArray JNICALL Java_io_g4_llm_NativeEngine_answerOnce(
-    JNIEnv* env, jobject, jlong handle, jbyteArray system_message, jbyteArray prompt, jobjectArray field_names,
-    jobjectArray field_choices, jint longest_answer, jfloat temperature, jint top_k, jfloat top_p, jlong seed,
+    JNIEnv* env, jobject, jlong handle, jbyteArray system_message, jbyteArray prompt, jbyteArray stored_prompt_start,
+    jobjectArray field_names, jobjectArray field_choices, jint longest_answer, jfloat temperature, jint top_k, jfloat top_p, jlong seed,
     jobject listener) {
     const std::string system = text_from(env, system_message);
     const std::string question = text_from(env, prompt);
+    const std::string stored_start = text_from(env, stored_prompt_start);
     g4::Request request;
     request.system_message = system;
     request.prompt = question;
+    request.stored_prompt_start = stored_start;
     request.json_fields = json_fields_from(env, field_names, field_choices);
     request.longest_answer = static_cast<uint32_t>(longest_answer);
     request.sampling = sampling_from(engine_from(handle), temperature, top_k, top_p, seed);

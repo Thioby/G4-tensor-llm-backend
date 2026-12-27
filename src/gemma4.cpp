@@ -384,6 +384,25 @@ void Gemma4::restore_memory(const MemorySnapshot& snapshot, uint32_t positions) 
     position_ = positions;
 }
 
+bool Gemma4::write_memory(std::FILE* file, uint32_t first, uint32_t last) const {
+    bool complete = true;
+    for_each_remembered_part(last - first, [&](const uint16_t* source, const uint16_t*, size_t count, size_t per_position) {
+        complete = complete && std::fwrite(source + first * per_position, sizeof(uint16_t), count, file) == count;
+    });
+    return complete;
+}
+
+bool Gemma4::read_memory(std::FILE* file, uint32_t first, uint32_t last) {
+    bool complete = true;
+    for_each_remembered_part(last - first, [&](uint16_t* target, uint16_t* copy, size_t count, size_t per_position) {
+        uint16_t* place = target + first * per_position;
+        complete = complete && std::fread(place, sizeof(uint16_t), count, file) == count;
+        if (complete && copy) std::copy_n(place, count, copy + first * per_position);
+    });
+    if (complete) position_ = last;
+    return complete;
+}
+
 float Gemma4::logit_after(uint32_t index, uint32_t token) const {
     return dot_with_embedding_row(*token_embedding_, token, pairs_[index / 2], index % 2);
 }

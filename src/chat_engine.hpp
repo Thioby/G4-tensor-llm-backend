@@ -5,6 +5,7 @@
 #include "gemma4.hpp"
 #include "gguf_file.hpp"
 #include "sampler.hpp"
+#include "stored_starts.hpp"
 #include "text_generator.hpp"
 #include "tokenizer.hpp"
 #include "worker_pool.hpp"
@@ -25,6 +26,7 @@ struct EngineSettings {
     uint32_t threads = 4;
     uint32_t output_candidates = 4096;
     bool gpu = true;
+    std::string stored_starts_directory = {};
 };
 
 struct JsonField {
@@ -35,6 +37,7 @@ struct JsonField {
 struct Request {
     std::string_view system_message;
     std::string_view prompt;
+    std::string_view stored_prompt_start;
     std::vector<JsonField> json_fields;
     uint32_t longest_answer = 256;
     SamplingSettings sampling;
@@ -75,6 +78,8 @@ private:
     void prepare_generator(const SamplingSettings& sampling);
     uint32_t return_to_known_start_of(const std::vector<uint32_t>& tokens);
     void remember_start(const std::vector<uint32_t>& tokens, uint32_t token_count);
+    uint32_t return_to_stored_start_of(const std::vector<uint32_t>& tokens, uint32_t system_tokens,
+                                       std::string_view stored_prompt_start);
     uint32_t write_text(uint32_t longest_answer, const WantsMoreAfterText& wants_more_after_text, AnswerReport* report);
     void read_written(std::string& written, std::vector<uint32_t>& unread, AnswerReport* report);
     std::string choose(const std::vector<std::string>& choices, std::string& written, std::vector<uint32_t>& unread,
@@ -99,6 +104,7 @@ private:
     std::vector<uint32_t> known_tokens_;
     std::vector<uint32_t> opening_quotes_;
     std::vector<RememberedStart> remembered_starts_;
+    StoredStarts stored_starts_;
     uint32_t context_tokens_ = 0;
     bool drafts_ = false;
 };

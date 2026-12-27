@@ -61,12 +61,14 @@ class G4Engine private constructor(private val thread: ExecutorCoroutineDispatch
         jsonFields: List<JsonField> = emptyList(),
         longestAnswer: Int = 256,
         sampling: Sampling = Sampling(temperature = 0f),
+        storedPromptStart: String? = null,
         onFinished: (AnswerSpeed) -> Unit = {},
     ): Flow<String> = answerFrom(onFinished) { listener ->
         NativeEngine.answerOnce(
             openHandle(),
             systemMessage?.encodeToByteArray(),
             prompt.encodeToByteArray(),
+            storedPromptStart?.encodeToByteArray(),
             jsonFields.map { it.name.encodeToByteArray() }.toTypedArray(),
             jsonFields.map { field -> field.choices.map(String::encodeToByteArray).toTypedArray() }.toTypedArray(),
             longestAnswer,
@@ -102,7 +104,13 @@ class G4Engine private constructor(private val thread: ExecutorCoroutineDispatch
     }
 
     companion object {
-        suspend fun open(model: File, drafter: File? = null, contextTokens: Int = 4096, gpu: Boolean = true): G4Engine {
+        suspend fun open(
+            model: File,
+            drafter: File? = null,
+            contextTokens: Int = 4096,
+            gpu: Boolean = true,
+            storedStarts: File? = null,
+        ): G4Engine {
             val thread = Executors.newSingleThreadExecutor { Thread(it, "g4-engine") }.asCoroutineDispatcher()
             var opened: G4Engine? = null
             try {
@@ -110,6 +118,7 @@ class G4Engine private constructor(private val thread: ExecutorCoroutineDispatch
                     val handle = NativeEngine.open(
                         model.path.encodeToByteArray(),
                         drafter?.path?.encodeToByteArray(),
+                        storedStarts?.path?.encodeToByteArray(),
                         contextTokens,
                         gpu,
                     )

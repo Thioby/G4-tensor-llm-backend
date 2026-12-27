@@ -9,7 +9,13 @@ internal object NativeEngine {
         System.loadLibrary("g4_android")
     }
 
-    external fun open(modelPath: ByteArray, drafterPath: ByteArray?, contextTokens: Int, gpu: Boolean): Long
+    external fun open(
+        modelPath: ByteArray,
+        drafterPath: ByteArray?,
+        storedStartsDirectory: ByteArray?,
+        contextTokens: Int,
+        gpu: Boolean,
+    ): Long
 
     external fun startChat(
         handle: Long,
@@ -28,6 +34,7 @@ internal object NativeEngine {
         handle: Long,
         systemMessage: ByteArray?,
         prompt: ByteArray,
+        storedPromptStart: ByteArray?,
         fieldNames: Array<ByteArray>,
         fieldChoices: Array<Array<ByteArray>>,
         longestAnswer: Int,

@@ -20,7 +20,7 @@ add_link_options(-static-libstdc++)
 
 add_library(g4_engine STATIC src/attention.cpp src/chat_engine.cpp src/chat_format.cpp src/drafter.cpp src/embedding_rows.cpp src/gemma4.cpp
             src/gguf_file.cpp src/gpu.cpp src/gpu_layers.cpp src/kernels.cpp src/output_shortlist.cpp src/sampler.cpp
-            src/tokenizer.cpp)
+            src/stored_starts.cpp src/tokenizer.cpp)
 
 add_executable(g4_run src/g4_run.cpp)
 target_link_libraries(g4_run PRIVATE g4_engine)

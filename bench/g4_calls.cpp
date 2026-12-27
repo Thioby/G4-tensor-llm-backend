@@ -23,12 +23,13 @@ struct Call {
     std::string message;
     std::string fields;
     uint32_t longest_answer = 0;
+    std::string stored_start = {};
 };
 
 Call call_in(const std::string& directory, const std::string& name) {
     const std::string path = directory + "/" + name;
     return {name, contents_of(path + ".system.txt"), contents_of(path + ".message.txt"), contents_of(path + ".fields"),
-            static_cast<uint32_t>(std::atoi(contents_of(path + ".limit").c_str()))};
+            static_cast<uint32_t>(std::atoi(contents_of(path + ".limit").c_str())), contents_of(path + ".start.txt")};
 }
 
 bool read_call(std::istream& input, Call* call) {
@@ -75,6 +76,7 @@ void answer(g4::ChatEngine& engine, const Call& call) {
     g4::Request request;
     request.system_message = call.system;
     request.prompt = call.message;
+    request.stored_prompt_start = call.stored_start;
     request.json_fields = fields_in(call.fields);
     request.longest_answer = call.longest_answer;
     std::string text;
@@ -107,6 +109,7 @@ int main(int argc, char** argv) {
     g4::EngineSettings settings;
     settings.model_path = argv[1];
     settings.drafter_path = argv[2];
+    if (const char* directory = std::getenv("G4_STORED_STARTS")) settings.stored_starts_directory = directory;
     if (!engine.open(settings, &problem)) {
         std::fprintf(stderr, "cannot start: %s\n", problem.c_str());
         return 1;

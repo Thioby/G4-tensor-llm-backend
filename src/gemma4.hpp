@@ -14,6 +14,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <initializer_list>
 #include <memory>
 #include <string>
@@ -44,6 +45,9 @@ public:
 
     void save_memory(MemorySnapshot& snapshot) const;
     void restore_memory(const MemorySnapshot& snapshot, uint32_t positions);
+
+    bool write_memory(std::FILE* file, uint32_t first, uint32_t last) const;
+    bool read_memory(std::FILE* file, uint32_t first, uint32_t last);
 
     float logit_after(uint32_t index, uint32_t token) const;
     const NextToken& next_after(uint32_t index, WorkerPool& pool);

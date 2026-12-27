@@ -59,6 +59,9 @@ bool ChatEngine::open(const EngineSettings& settings, std::string* problem) {
         text.erase(0, text.find_first_not_of(' '));
         if (text == "\"" || closes_empty_text(text)) opening_quotes_.push_back(token);
     }
+    if (!settings.stored_starts_directory.empty()) {
+        stored_starts_.open(settings.stored_starts_directory, settings.model_path);
+    }
     start_chat({}, recommended_sampling());
     return true;
 }
@@ -190,6 +193,24 @@ void ChatEngine::remember_start(const std::vector<uint32_t>& tokens, uint32_t to
     model_.save_memory(remembered_starts_.back().memory);
 }
 
+uint32_t ChatEngine::return_to_stored_start_of(const std::vector<uint32_t>& tokens, uint32_t system_tokens,
+                                               std::string_view stored_prompt_start) {
+    if (!stored_starts_.is_open() || stored_prompt_start.empty()) return 0;
+    std::vector<uint32_t> start(tokens.begin(), tokens.begin() + system_tokens);
+    format_.ask(stored_prompt_start, start);
+    start.erase(std::mismatch(start.begin(), start.end(), tokens.begin(), tokens.end()).first, start.end());
+    if (start.size() == tokens.size()) start.pop_back();
+    const uint32_t already_read = model_.position();
+    if (start.size() <= already_read) return 0;
+    const bool recalled = stored_starts_.recall(start, system_tokens, model_);
+    if (!recalled) {
+        model_.remember(start.data() + already_read, static_cast<uint32_t>(start.size()) - already_read, *pool_);
+        if (!model_.has_failed()) stored_starts_.store(start, system_tokens, model_);
+    }
+    known_tokens_ = std::move(start);
+    return recalled ? model_.position() - already_read : 0;
+}
+
 void ChatEngine::read_written(std::string& written, std::vector<uint32_t>& unread, AnswerReport* report) {
     tokenizer_.encode(written, unread);
     written.clear();
@@ -314,6 +335,7 @@ bool ChatEngine::answer_once(const Request& request, const WantsMoreAfterText& w
     report->read_tokens = static_cast<uint32_t>(tokens.size());
     report->reused_tokens = return_to_known_start_of(tokens);
     remember_start(tokens, start_tokens);
+    report->reused_tokens += return_to_stored_start_of(tokens, start_tokens, request.stored_prompt_start);
     std::vector<uint32_t> unread(tokens.begin() + model_.position(), tokens.end());
     if (!request.json_fields.empty()) {
         write_json(request, unread, wants_more_after_text, report);
