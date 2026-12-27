@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstring>
 #include <numeric>
 #include <sys/mman.h>
@@ -14,6 +15,8 @@ namespace g4 {
 namespace {
 
 constexpr uint32_t kLanes = 16;
+constexpr uint32_t kBitSlices = 4;
+constexpr uint32_t kSignVectorBytes = 16;
 constexpr uint32_t kRowsPerInvocation = 2;
 constexpr uint32_t kRowsPerSubgroup = kLanes * kRowsPerInvocation;
 constexpr uint32_t kRowsPerWorkgroup = kRowsPerSubgroup * 4;
@@ -102,6 +105,21 @@ const uint32_t kSoftmax[] = {
 const uint32_t kMixValues[] = {
 #include "mix_values.inc"
 };
+const uint32_t kSliceHidden[] = {
+#include "slice_hidden.inc"
+};
+const uint32_t kEstimateOutputs2[] = {
+#include "estimate_outputs_2.inc"
+};
+const uint32_t kEstimateOutputs4[] = {
+#include "estimate_outputs_4.inc"
+};
+const uint32_t kEstimateOutputs6[] = {
+#include "estimate_outputs_6.inc"
+};
+const uint32_t kEstimateOutputs8[] = {
+#include "estimate_outputs_8.inc"
+};
 
 struct MultiplyWork {
     VkDeviceAddress weights;
@@ -167,6 +185,22 @@ struct AttentionWork {
     uint32_t position_count;
     uint32_t seen_by_first_token;
     uint32_t window;
+};
+
+struct SliceWork {
+    VkDeviceAddress stream;
+    VkDeviceAddress norm;
+    VkDeviceAddress slices;
+    VkDeviceAddress level_sums;
+};
+
+struct EstimateWork {
+    VkDeviceAddress signs;
+    VkDeviceAddress magnitudes;
+    VkDeviceAddress slices;
+    VkDeviceAddress level_sums;
+    VkDeviceAddress estimates;
+    uint32_t row_count;
 };
 
 struct PlacesWork {
@@ -363,6 +397,47 @@ bool GpuLayers::load(const Gemma4Shape& shape, const std::vector<Gemma4Layer>& l
     return true;
 }
 
+bool GpuLayers::load_output_shortlist(const OutputShortlist& shortlist, const Tensor& output_norm) {
+    const std::vector<uint8_t>& signs = shortlist.signs();
+    const std::vector<float>& magnitudes = shortlist.magnitudes();
+    const uint64_t slice_bytes = static_cast<uint64_t>(shape_.width) / 8 * kBitSlices * kMostTokens;
+    if (!gpu_.build(kSliceHidden, sizeof(kSliceHidden), &slice_hidden_) ||
+        !gpu_.build(kEstimateOutputs2, sizeof(kEstimateOutputs2), &estimate_outputs_[0]) ||
+        !gpu_.build(kEstimateOutputs4, sizeof(kEstimateOutputs4), &estimate_outputs_[1]) ||
+        !gpu_.build(kEstimateOutputs6, sizeof(kEstimateOutputs6), &estimate_outputs_[2]) ||
+        !gpu_.build(kEstimateOutputs8, sizeof(kEstimateOutputs8), &estimate_outputs_[3]) ||
+        !upload(output_norm, &output_norm_) || !gpu_.allocate(signs.size(), &output_signs_) ||
+        !gpu_.allocate(magnitudes.size() * sizeof(float), &output_magnitudes_) ||
+        !gpu_.allocate(slice_bytes, &hidden_slices_) || !gpu_.allocate(kMostTokens * sizeof(int32_t), &level_sums_) ||
+        !gpu_.allocate_for_cpu_reads(magnitudes.size() * sizeof(float) * kMostTokens, &output_estimates_)) {
+        return false;
+    }
+    std::copy(magnitudes.begin(), magnitudes.end(), output_magnitudes_.floats());
+    for (uint32_t row : shortlist.poorly_estimated_rows()) output_magnitudes_.floats()[row] = INFINITY;
+    uint8_t* target = static_cast<uint8_t*>(output_signs_.mapped);
+    const size_t bytes_per_row = shape_.width / 8;
+    for (size_t index = 0; index < signs.size(); ++index) {
+        const size_t lane = index % kLanes;
+        const size_t byte = index / kLanes % bytes_per_row;
+        const size_t group = index / kLanes / bytes_per_row;
+        target[(group * bytes_per_row + byte / kSignVectorBytes * kSignVectorBytes) * kLanes + lane * kSignVectorBytes +
+               byte % kSignVectorBytes] = signs[index];
+    }
+    output_rows_ = static_cast<uint32_t>(magnitudes.size());
+    return true;
+}
+
+void GpuLayers::estimate_outputs() {
+    gpu_.dispatch(slice_hidden_, SliceWork{stream_.address, output_norm_.address, hidden_slices_.address, level_sums_.address},
+                  batch_);
+    gpu_.wait_for_writes();
+    const EstimateWork work{output_signs_.address, output_magnitudes_.address, hidden_slices_.address,
+                            level_sums_.address, output_estimates_.address, output_rows_};
+    gpu_.dispatch(estimate_outputs_[batch_ / 2 - 1], work, output_rows_ / kLanes);
+    gpu_.wait_for_writes();
+    finish(Phase::Output);
+}
+
 void GpuLayers::set_rotation(bool sliding, uint32_t token, const RotationTable& table) {
     const size_t half = table.cosines.size();
     float* target = (sliding ? sliding_rotations_ : full_rotations_).floats() + token * half * 2;
@@ -503,12 +578,15 @@ bool GpuLayers::start(uint32_t position, uint32_t token_count, uint32_t layer_co
                         is_last ? 0 : layers_[index + 1].attention_norm.address, layer.output_scale});
         finish(Phase::LayerEmbedding);
     }
+    estimates_outputs_ = output_rows_ > 0 && layer_count == layers_.size();
+    if (estimates_outputs_) estimate_outputs();
     return gpu_.submit_recorded();
 }
 
 bool GpuLayers::wait_until_finished(WorkerPool& pool) {
     keep_clocks_high_until_finished(pool);
     if (!gpu_.collect_marks()) return false;
+    if (estimates_outputs_) gpu_.show_gpu_writes_to_cpu(output_estimates_);
     phase_seconds_.fill(0);
     for (uint32_t mark = 0; mark < finished_phases_.size(); ++mark) {
         phase_seconds_[static_cast<size_t>(finished_phases_[mark])] += gpu_.seconds_between_marks(mark, mark + 1);

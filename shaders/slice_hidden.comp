@@ -1,0 +1,71 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "output_estimates.glsl"
+
+#define MOST_DEVIATIONS 5.0
+#define LARGEST_LEVEL 7.0
+
+layout(local_size_x_id = 1) in;
+
+layout(push_constant) uniform Work {
+    Vectors stream;
+    Vectors norm;
+    BitSlices slices;
+    Integers level_sums;
+};
+
+shared float largest_in[BLOCKS];
+shared float squares_in[BLOCKS];
+shared int level_sum_in[BLOCKS];
+shared uint slices_in[BLOCKS][SLICES];
+
+void main() {
+    const uint token = gl_WorkGroupID.x;
+    const uint block = gl_LocalInvocationIndex;
+    vec4 hidden[VECTORS_PER_BLOCK];
+    float largest = 0;
+    float squares = 0;
+    [[unroll]] for (uint index = 0; index < VECTORS_PER_BLOCK; ++index) {
+        const uint place = block * VECTORS_PER_BLOCK + index;
+        hidden[index] = stream.at[token * BLOCKS * VECTORS_PER_BLOCK + place] * norm.at[place];
+        const vec4 size = abs(hidden[index]);
+        largest = max(largest, max(max(size.x, size.y), max(size.z, size.w)));
+        squares += dot(size, size);
+    }
+    largest_in[block] = largest;
+    squares_in[block] = squares;
+    barrier();
+    squares = 0;
+    for (uint other = 0; other < BLOCKS; ++other) {
+        largest = max(largest, largest_in[other]);
+        squares += squares_in[other];
+    }
+    const float limit = min(largest, MOST_DEVIATIONS * sqrt(squares / float(BLOCKS * BLOCK_WIDTH)));
+    const float to_levels = limit > 0 ? LARGEST_LEVEL / limit : 0.0;
+
+    uint slices_of_block[SLICES] = {0, 0, 0, 0};
+    int level_sum = 0;
+    [[unroll]] for (uint index = 0; index < VECTORS_PER_BLOCK; ++index) {
+        const ivec4 levels = ivec4(clamp(roundEven(hidden[index] * to_levels), -LARGEST_LEVEL, LARGEST_LEVEL));
+        level_sum += levels.x + levels.y + levels.z + levels.w;
+        const uvec4 raised = uvec4(levels + LEVEL_RAISE);
+        [[unroll]] for (uint slice = 0; slice < SLICES; ++slice) {
+            const uvec4 bits = ((raised >> slice) & 1u) << (uvec4(0, 1, 2, 3) + index * 4);
+            slices_of_block[slice] |= bits.x | bits.y | bits.z | bits.w;
+        }
+    }
+    level_sum_in[block] = level_sum;
+    [[unroll]] for (uint slice = 0; slice < SLICES; ++slice) slices_in[block][slice] = slices_of_block[slice];
+    barrier();
+    if (block < SIGN_VECTORS) {
+        [[unroll]] for (uint slice = 0; slice < SLICES; ++slice) {
+            slices.at[slice_place(block, token, slice)] =
+                uvec4(slices_in[block * 4][slice], slices_in[block * 4 + 1][slice], slices_in[block * 4 + 2][slice],
+                      slices_in[block * 4 + 3][slice]);
+        }
+    }
+    if (block == 0) {
+        for (uint other = 1; other < BLOCKS; ++other) level_sum += level_sum_in[other];
+        level_sums.at[token] = level_sum;
+    }
+}

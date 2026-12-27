@@ -3,6 +3,7 @@
 #include "activations.hpp"
 #include "gemma4_layer.hpp"
 #include "gpu.hpp"
+#include "output_shortlist.hpp"
 #include "worker_pool.hpp"
 
 #include <array>
@@ -17,6 +18,7 @@ public:
     static constexpr uint32_t kMostTokens = 8;
 
     bool load(const Gemma4Shape& shape, const std::vector<Gemma4Layer>& layers, WorkerPool& pool, std::string* problem);
+    bool load_output_shortlist(const OutputShortlist& shortlist, const Tensor& output_norm);
 
     uint32_t prompt_tokens_to_read(uint32_t remaining) const;
 
@@ -29,6 +31,9 @@ public:
     void copy_memory(uint32_t layer, uint32_t position, uint32_t token_count, AttentionMemory& memory) const;
     uint16_t* keys_of(uint32_t layer) const { return layers_[layer].keys.halves(); }
     uint16_t* values_of(uint32_t layer) const { return layers_[layer].values.halves(); }
+    const float* output_estimates_of(uint32_t token) const {
+        return output_estimates_.floats() + static_cast<size_t>(token) * output_rows_;
+    }
     double seconds_in(Phase phase) const { return phase_seconds_[static_cast<size_t>(phase)]; }
 
 private:
@@ -88,6 +93,7 @@ private:
                        uint32_t factor_offset);
     void prepare_heads(const Layer& layer, uint32_t position);
     void attend(const Layer& layer, uint32_t position);
+    void estimate_outputs();
     void keep_clocks_high_until_finished(WorkerPool& pool);
     void finish(Phase phase);
 
@@ -107,6 +113,8 @@ private:
     GpuProgram score_positions_;
     GpuProgram softmax_;
     GpuProgram mix_values_;
+    GpuProgram slice_hidden_;
+    std::array<GpuProgram, kMostTokens / 2> estimate_outputs_;
 
     GpuBuffer stream_;
     GpuBuffer layer_inputs_;
@@ -125,7 +133,15 @@ private:
     GpuBuffer layer_gate_;
     GpuBuffer inputs_;
     GpuBuffer input_scales_;
+    GpuBuffer output_norm_;
+    GpuBuffer output_signs_;
+    GpuBuffer output_magnitudes_;
+    GpuBuffer hidden_slices_;
+    GpuBuffer level_sums_;
+    GpuBuffer output_estimates_;
 
+    uint32_t output_rows_ = 0;
+    bool estimates_outputs_ = false;
     uint32_t batch_ = 0;
     std::vector<Phase> finished_phases_;
     std::array<double, static_cast<size_t>(Phase::Count)> phase_seconds_{};

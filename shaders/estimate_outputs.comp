@@ -1,0 +1,43 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "output_estimates.glsl"
+
+#define ALWAYS_LIKELY 1e30
+
+layout(local_size_x = LANES) in;
+
+layout(push_constant) uniform Work {
+    BitSlices signs;
+    Floats magnitudes;
+    BitSlices slices;
+    Integers level_sums;
+    Floats estimates;
+    uint row_count;
+};
+
+void main() {
+    const uint row = gl_WorkGroupID.x * LANES + gl_LocalInvocationIndex;
+    const uint first_signs = gl_WorkGroupID.x * LANES * SIGN_VECTORS + gl_LocalInvocationIndex;
+    uint negative_count = 0;
+    uint raised_sums_of_pairs[TOKENS / 2];
+    [[unroll]] for (uint pair = 0; pair < TOKENS / 2; ++pair) raised_sums_of_pairs[pair] = 0;
+    [[dont_unroll]] for (uint index = 0; index < SIGN_VECTORS; ++index) {
+        const uvec4 negatives = signs.at[first_signs + index * LANES];
+        const ivec4 negatives_here = bitCount(negatives);
+        negative_count += negatives_here.x + negatives_here.y + negatives_here.z + negatives_here.w;
+        [[unroll]] for (uint token = 0; token < TOKENS; ++token) {
+            [[unroll]] for (uint slice = 0; slice < SLICES; ++slice) {
+                const ivec4 counts = bitCount(negatives & slices.at[slice_place(index, token, slice)]);
+                raised_sums_of_pairs[token / 2] +=
+                    uint(counts.x + counts.y + counts.z + counts.w) << (slice + token % 2 * 16);
+            }
+        }
+    }
+    const float magnitude = magnitudes.at[row];
+    [[unroll]] for (uint token = 0; token < TOKENS; ++token) {
+        const uint raised_sum = raised_sums_of_pairs[token / 2] >> (token % 2 * 16) & 0xffffu;
+        const int negative_sum = int(raised_sum) - LEVEL_RAISE * int(negative_count);
+        estimates.at[token * row_count + row] =
+            isinf(magnitude) ? ALWAYS_LIKELY : magnitude * float(level_sums.at[token] - 2 * negative_sum);
+    }
+}

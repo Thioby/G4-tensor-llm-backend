@@ -75,7 +75,8 @@ void OutputShortlist::build(const Tensor& output_rows, WorkerPool& pool) {
 }
 
 void OutputShortlist::prepare_lookup(const float* hidden, Ranking& ranking) const {
-    ranking.estimates.resize(row_magnitudes_.size());
+    ranking.own_estimates.resize(row_magnitudes_.size());
+    ranking.estimates = ranking.own_estimates.data();
     ranking.coarse_hidden.resize(columns_);
     ranking.sums_by_nibble.resize(static_cast<size_t>(sign_bytes_per_row_) * 2 * 16);
     float largest = 0;
@@ -120,7 +121,7 @@ void OutputShortlist::estimate_group(uint32_t group, Ranking* rankings) const {
         int16_t negatives[kRowsPerGroup];
         vst1q_s16(negatives, negatives_low[token]);
         vst1q_s16(negatives + 8, negatives_high[token]);
-        float* estimates = rankings[token].estimates.data() + first_row;
+        float* estimates = rankings[token].own_estimates.data() + first_row;
         for (uint32_t slot = 0; slot < kRowsPerGroup; ++slot) {
             estimates[slot] = magnitudes[slot] * static_cast<float>(rankings[token].total - 2 * negatives[slot]);
         }
@@ -128,7 +129,7 @@ void OutputShortlist::estimate_group(uint32_t group, Ranking* rankings) const {
 }
 
 void OutputShortlist::estimate(const PerToken<float>& hidden, uint32_t first_token, uint32_t last_token,
-                               uint32_t roughly_wanted, WorkerPool& pool) {
+                               WorkerPool& pool) {
     const uint32_t token_count = last_token - first_token;
     pool.for_each_tile(token_count, [&](uint32_t index) {
         prepare_lookup(hidden.of(first_token + index), ranking_of_[first_token + index]);
@@ -145,23 +146,30 @@ void OutputShortlist::estimate(const PerToken<float>& hidden, uint32_t first_tok
         }
     });
 
-    pool.for_each_tile(token_count, [&](uint32_t index) {
+    for (uint32_t token = first_token; token < last_token; ++token) {
+        for (uint32_t row : poorly_estimated_rows_) ranking_of_[token].own_estimates[row] = INFINITY;
+    }
+}
+
+void OutputShortlist::keep_likeliest(uint32_t first_token, uint32_t last_token, uint32_t roughly_wanted,
+                                     WorkerPool& pool) {
+    const uint32_t wanted = roughly_wanted + static_cast<uint32_t>(poorly_estimated_rows_.size());
+    pool.for_each_tile(last_token - first_token, [&](uint32_t index) {
         Ranking& ranking = ranking_of_[first_token + index];
         ranking.sample.resize(rows_ / kSampleStride);
         const uint32_t sample_count = static_cast<uint32_t>(ranking.sample.size());
         for (uint32_t sample = 0; sample < sample_count; ++sample) {
             ranking.sample[sample] = ranking.estimates[sample * kSampleStride];
         }
-        const uint32_t samples_above = std::min(sample_count - 1, roughly_wanted / kSampleStride);
+        const uint32_t samples_above = std::min(sample_count - 1, wanted / kSampleStride);
         std::nth_element(ranking.sample.begin(), ranking.sample.begin() + samples_above, ranking.sample.end(),
                          std::greater<float>());
         ranking.lowest_kept = ranking.sample[samples_above];
-        for (uint32_t row : poorly_estimated_rows_) ranking.estimates[row] = INFINITY;
     });
 }
 
 uint32_t OutputShortlist::rank_of(uint32_t token, uint32_t row) const {
-    const std::vector<float>& estimates = ranking_of_[token].estimates;
+    const float* estimates = ranking_of_[token].estimates;
     uint32_t better = 0;
     for (uint32_t other = 0; other < rows_; ++other) better += estimates[other] > estimates[row];
     return better;

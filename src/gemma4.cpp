@@ -167,6 +167,13 @@ bool Gemma4::move_layers_to_gpu(WorkerPool& pool, std::string* problem) {
                             head_count_, memory_head_count_, full_head_width_, context_tokens_, window_, epsilon_};
     gpu_layers_ = std::make_unique<GpuLayers>();
     if (!gpu_layers_->load(shape, layers_, pool, problem)) return false;
+    if (output_candidates_ > 0) {
+        if (!gpu_layers_->load_output_shortlist(output_shortlist_, *output_norm_)) {
+            *problem = "cannot place the output shortlist in GPU memory";
+            return false;
+        }
+        output_shortlist_.forget_signs();
+    }
     for (uint32_t index = 0; index + 2 < layers_with_memory_; ++index) layers_[index].memory = {};
     return true;
 }
@@ -441,7 +448,16 @@ void Gemma4::gather_candidates(uint32_t token, std::vector<std::vector<Candidate
 }
 
 void Gemma4::choose_next_tokens(uint32_t first_token, uint32_t last_token, WorkerPool& pool) {
-    if (output_candidates_ > 0) output_shortlist_.estimate(normalized_, first_token, last_token, output_candidates_, pool);
+    if (output_candidates_ > 0) {
+        if (gpu_layers_) {
+            for (uint32_t token = first_token; token < last_token; ++token) {
+                output_shortlist_.use_estimates(token, gpu_layers_->output_estimates_of(token));
+            }
+        } else {
+            output_shortlist_.estimate(normalized_, first_token, last_token, pool);
+        }
+        output_shortlist_.keep_likeliest(first_token, last_token, output_candidates_, pool);
+    }
 
     const uint32_t tile_count = tiles_covering(vocabulary_size_, kOutputRowsPerTile);
     const NextToken nothing{0, -INFINITY, -INFINITY};
@@ -570,7 +586,7 @@ void Gemma4::start_layers_on_gpu(uint32_t layer_count, WorkerPool& pool) {
 
 void Gemma4::finish_layers_on_gpu(uint32_t position, uint32_t token_count, WorkerPool& pool) {
     if (!gpu_layers_->wait_until_finished(pool)) has_failed_ = true;
-    for (Phase phase : {Phase::AttentionWeights, Phase::Attention, Phase::FeedForward, Phase::LayerEmbedding}) {
+    for (Phase phase : {Phase::AttentionWeights, Phase::Attention, Phase::FeedForward, Phase::LayerEmbedding, Phase::Output}) {
         phase_seconds_[static_cast<size_t>(phase)] += gpu_layers_->seconds_in(phase);
     }
     last_charge_ = std::chrono::steady_clock::now();

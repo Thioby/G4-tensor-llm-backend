@@ -70,7 +70,7 @@ adb push bench/prompts/. /data/local/tmp/g4bench/prompts/
 
 ## Backend GPU (Vulkan)
 
-Flaga `--gpu`. Wszystkie warstwy transformera liczy Mali-G715; na CPU zostają osadzenia tokenów, projekcja wejść warstw, warstwa wyjściowa i drafter. Prompt angielski, ten sam protokół:
+Flaga `--gpu`. Wszystkie warstwy transformera liczy Mali-G715; na CPU zostają osadzenia tokenów, projekcja wejść warstw, dokładny wybór tokenu i drafter. Prompt angielski, ten sam protokół:
 
 | | 256 tokenów, biegi 1 / 2 / 3 | 1500 tokenów ciągiem | Prefill 512 | Szczyt: rdzenie / obudowa (256) |
 | --- | --- | --- | --- | --- |
@@ -94,6 +94,9 @@ Krótkie biegi po 64 tokeny: angielski 17,9, polski 16,7, kod 23,6, JSON 28,5 to
 | Podział pozycji między podgrupy przy sumowaniu wartości | 19 → 7 ms przy kontekście 700 |
 | Zapytania w rejestrach jako FP16, jedna pozycja naraz przy liczeniu wyników uwagi | 17,5 → 7 ms przy kontekście 700 |
 | Każdy wątek liczy 4 kolumny klucza dla 4 pozycji, sumowanie między wątkami na końcu zamiast po każdej pozycji | uwaga 13,4 → 11,0 ms (E2B) i 14,6 → 12,0 ms (E4B) przy kontekście 800, prefill E2B ~4% szybszy |
+| Wstępny ranking słownika na GPU, wszystkie tokeny paczki za jednym odczytem tabeli znaków | wybór tokenu na E2B: JSON 11,3 → 9,3 ms, kod 7,7 → 7,0 ms; pisanie średnio o ~2% szybsze, tokeny te same |
+
+Ranking porównuje znaki wag z wartościami zaokrąglonymi do 4 bitów i uciętymi przy 5 odchyleniach. Skalowanie do największej wartości gubiło najlepszy token w 9 z 498 przypadków, z ucięciem w 4 z 478, a na CPU w 3 z 478. Shader liczy jeden wiersz na wątek: przy 2 lub 4 wierszach brakuje rejestrów i 8 tokenów trwa 53–129 ms zamiast 5.
 
 Przebieg GPU na 2 / 8 tokenów: 84 / 95 ms (pomiar przed ostatnią zmianą uwagi). Dodatkowe tokeny są prawie darmowe, więc próg draftu na GPU to 0,35 zamiast 0,55.
 

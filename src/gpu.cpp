@@ -120,7 +120,7 @@ bool Gpu::open(std::string* problem) {
     return succeeded(vkCreatePipelineLayout(device_, &layout_info, nullptr, &layout_), "pipeline layout", problem);
 }
 
-bool Gpu::allocate(uint64_t bytes, GpuBuffer* buffer) {
+bool Gpu::allocate(uint64_t bytes, VkMemoryPropertyFlags cpu_access, GpuBuffer* buffer) {
     VkBufferCreateInfo buffer_info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     buffer_info.size = bytes;
     buffer_info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
@@ -130,8 +130,8 @@ bool Gpu::allocate(uint64_t bytes, GpuBuffer* buffer) {
     vkGetBufferMemoryRequirements(device_, allocation.buffer, &needs);
     VkPhysicalDeviceMemoryProperties memory;
     vkGetPhysicalDeviceMemoryProperties(physical_, &memory);
-    const VkMemoryPropertyFlags wanted = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                         VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    const VkMemoryPropertyFlags wanted =
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | cpu_access;
     uint32_t type = 0;
     while (type < memory.memoryTypeCount && (!(needs.memoryTypeBits >> type & 1) ||
                                              (memory.memoryTypes[type].propertyFlags & wanted) != wanted)) {
@@ -157,6 +157,7 @@ bool Gpu::allocate(uint64_t bytes, GpuBuffer* buffer) {
     address_info.buffer = allocation.buffer;
     buffer->address = vkGetBufferDeviceAddress(device_, &address_info);
     buffer->bytes = bytes;
+    buffer->memory = allocation.memory;
     return true;
 }
 
@@ -208,6 +209,13 @@ void Gpu::wait_for_writes() {
     barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
     vkCmdPipelineBarrier(commands_, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1,
                          &barrier, 0, nullptr, 0, nullptr);
+}
+
+void Gpu::show_gpu_writes_to_cpu(const GpuBuffer& buffer) const {
+    VkMappedMemoryRange range{VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};
+    range.memory = buffer.memory;
+    range.size = VK_WHOLE_SIZE;
+    vkInvalidateMappedMemoryRanges(device_, 1, &range);
 }
 
 void Gpu::mark_time() {
