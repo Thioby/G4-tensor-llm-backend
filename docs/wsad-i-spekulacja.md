@@ -93,11 +93,27 @@ Krótkie biegi po 64 tokeny: angielski 17,9, polski 16,7, kod 23,6, JSON 28,5 to
 | Dwa czuwające wątki CPU w czasie pracy GPU | części na CPU 3–4× szybsze; bez tego rdzenie zrzucają taktowanie |
 | Podział pozycji między podgrupy przy sumowaniu wartości | 19 → 7 ms przy kontekście 700 |
 | Zapytania w rejestrach jako FP16, jedna pozycja naraz przy liczeniu wyników uwagi | 17,5 → 7 ms przy kontekście 700 |
+| Każdy wątek liczy 4 kolumny klucza dla 4 pozycji, sumowanie między wątkami na końcu zamiast po każdej pozycji | uwaga 13,4 → 11,0 ms (E2B) i 14,6 → 12,0 ms (E4B) przy kontekście 800, prefill E2B ~4% szybszy |
 
 Przebieg GPU na 2 / 8 tokenów: 84 / 95 ms (pomiar przed ostatnią zmianą uwagi). Dodatkowe tokeny są prawie darmowe, więc próg draftu na GPU to 0,35 zamiast 0,55.
 
+### Sprawdzone i odrzucone (26 grudnia 2026, E2B)
+
+| Pomysł | Wynik |
+| --- | --- |
+| Ładowanie wag o 1 / 2 bloki wcześniej | bez zmian / o 20% wolniej |
+| `gate`, `up` i kwantyzacja w jednym shaderze | FFN 32,4 → 34 ms |
+| `egate` i mieszanie wartości scalone z kwantyzacją | po ~0,3 ms, w granicach szumu |
+| Mieszanie wartości w FP16 | o ~0,8 ms wolniej |
+| CPU budzone na 1 ms co 4 ms zamiast stałego czuwania | 55 → 35 tok/s |
+| Próg draftu 0,5 lub 0,65 zamiast 0,35 | angielski do 4% szybciej, polski i JSON wolniej |
+| Wybór 4 tokenów naraz zamiast 2 | bez zmian |
+
+Bariery kosztują same w sobie mało. Bez nich GPU jest szybsze o ~14 ms na przebieg, ale głównie dlatego, że kolejne kroki się nakładają.
+
 ### Ograniczenia
 
+- Za oknem 512 tokenów spekulacja może zmienić wynik na prawie równych kandydatach: podział pozycji przy sumowaniu zależy wtedy od wielkości paczki. Na E2B widać to i w starym, i w nowym shaderze uwagi.
 - Wagi leżą w pamięci GPU (~2,3 GB), której system nie może zwolnić tak jak stron pliku GGUF. Strony pliku zwalniamy po skopiowaniu.
 - Prefill jest nadal ~1,2–1,5× wolniejszy od LiteRT (pomiar LiteRT z 16 grudnia).
 - Czuwające wątki zużywają energię; poboru prądu nie mierzono.

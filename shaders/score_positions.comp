@@ -1,8 +1,11 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#extension GL_KHR_shader_subgroup_clustered : require
 #include "attention.glsl"
 
 #define POSITIONS_TOGETHER LANES
+#define LANES_PER_POSITION 4
+#define POSITION_GROUPS 4
 
 shared vec4 partial_totals[PARTS][POSITIONS_TOGETHER][TOKENS_TOGETHER];
 
@@ -13,29 +16,35 @@ void main() {
     const uint token_pair = gl_WorkGroupID.y;
     const uint head_group = gl_WorkGroupID.z;
     const uint query_place = (token_pair * TOKENS_TOGETHER * HEADS + head_group * HEADS_PER_GROUP) * head_vectors;
-    const uint column = part * LANES + lane;
-    const bool is_wide = head_vectors > PARTS * LANES;
-    f16vec4 near_query[TOKENS_TOGETHER * HEADS_PER_GROUP];
-    f16vec4 far_query[TOKENS_TOGETHER * HEADS_PER_GROUP];
-    [[unroll]] for (uint token = 0; token < TOKENS_TOGETHER; ++token) {
-        [[unroll]] for (uint head = 0; head < HEADS_PER_GROUP; ++head) {
-            const uint place = query_place + (token * HEADS + head) * head_vectors + column;
-            near_query[token * HEADS_PER_GROUP + head] = queries.at[place];
-            far_query[token * HEADS_PER_GROUP + head] = is_wide ? queries.at[place + PARTS * LANES] : f16vec4(0);
+    const uint place_in_group = lane / LANES_PER_POSITION;
+    vec4 totals[POSITION_GROUPS][TOKENS_TOGETHER];
+    [[unroll]] for (uint group = 0; group < POSITION_GROUPS; ++group) {
+        [[unroll]] for (uint token = 0; token < TOKENS_TOGETHER; ++token) totals[group][token] = vec4(0);
+    }
+    const uint first_column = part * LANES_PER_POSITION + lane % LANES_PER_POSITION;
+    [[dont_unroll]] for (uint column = first_column; column < head_vectors; column += PARTS * LANES_PER_POSITION) {
+        vec4 query[TOKENS_TOGETHER][HEADS_PER_GROUP];
+        [[unroll]] for (uint token = 0; token < TOKENS_TOGETHER; ++token) {
+            [[unroll]] for (uint head = 0; head < HEADS_PER_GROUP; ++head) {
+                query[token][head] = vec4(queries.at[query_place + (token * HEADS + head) * head_vectors + column]);
+            }
+        }
+        [[unroll]] for (uint group = 0; group < POSITION_GROUPS; ++group) {
+            const uint position = first_position + first_index + group * POSITION_GROUPS + place_in_group;
+            const vec4 key = vec4(keys.at[memory_place(position, head_group) * head_vectors + column]);
+            [[unroll]] for (uint token = 0; token < TOKENS_TOGETHER; ++token) {
+                [[unroll]] for (uint head = 0; head < HEADS_PER_GROUP; ++head) {
+                    totals[group][token][head] += dot(key, query[token][head]);
+                }
+            }
         }
     }
-    [[dont_unroll]] for (uint index = 0; index < POSITIONS_TOGETHER; ++index) {
-        const uint place = memory_place(first_position + first_index + index, head_group) * head_vectors + column;
-        const vec4 near_key = vec4(keys.at[place]);
-        const vec4 far_key = is_wide ? vec4(keys.at[place + PARTS * LANES]) : vec4(0);
+    [[unroll]] for (uint group = 0; group < POSITION_GROUPS; ++group) {
         [[unroll]] for (uint token = 0; token < TOKENS_TOGETHER; ++token) {
-            vec4 totals;
-            [[unroll]] for (uint head = 0; head < HEADS_PER_GROUP; ++head) {
-                const uint query = token * HEADS_PER_GROUP + head;
-                totals[head] = dot(near_key, vec4(near_query[query]));
-                if (is_wide) totals[head] += dot(far_key, vec4(far_query[query]));
+            const vec4 total = subgroupClusteredAdd(totals[group][token], LANES_PER_POSITION);
+            if (lane % LANES_PER_POSITION == 0) {
+                partial_totals[part][group * POSITION_GROUPS + place_in_group][token] = total;
             }
-            partial_totals[part][index][token] = subgroupAdd(totals);
         }
     }
     barrier();
